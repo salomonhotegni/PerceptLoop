@@ -1,0 +1,26 @@
+seed: 71
+fps: 24
+warmup: 5
+bootstrap: 10000
+budgets: [3, 6, 8]
+train:
+  dog-gooses: dog
+  flamingo: bird
+  planes-water: airplane
+  motorbike: motorcycle
+  soccerball: sports ball
+  scooter-gray: motorcycle
+holdout:
+  bmx-trees: bicycle
+  bmx-bumps: bicycle
+  cat-girl: cat
+  mallard-fly: bird
+  rallye: car
+  sheep: sheep
+  motocross-bumps: motorcycle
+  night-race: car
+ids:
+  cat-girl: [2]
+  sheep: [1, 2, 3, 4]
+  motocross-bumps: [2]
+  night-race: [1, 2]

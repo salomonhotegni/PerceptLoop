@@ -1,0 +1,207 @@
+import json
+import sqlite3
+import subprocess
+import sys
+from contextlib import closing
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from perceptloop.core import settings
+from perceptloop.episodes import Episodes
+from perceptloop.memory import ObjectMemory
+from perceptloop.scheduling import Scheduler
+from perceptloop.tracking import Track
+
+BOX = (3, 3, 23, 23)
+TRACK = Track(1, "cup", BOX, 0.9, True, True, 0, 0.0, 2.0, BOX)
+GREEN = np.full((64, 64, 3), (0, 255, 0), np.uint8)
+BLUE = np.full((64, 64, 3), (255, 0, 0), np.uint8)
+
+
+@pytest.fixture
+def store():
+    with closing(Episodes(None, create=True)) as db:
+        yield db
+
+
+def test_restart_and_deletion(tmp_path):
+    path = tmp_path / "test.sqlite"
+    with closing(Episodes(path, create=True)) as db:
+        memory = ObjectMemory(db, settings("cpu"))
+        memory.update(12, GREEN, [TRACK], True)
+        original = memory.links[1]
+        session = db.session
+    with closing(Episodes(path, create=True)) as db:
+        memory = ObjectMemory(db, settings("cpu"))
+        memory.update(0, GREEN, [replace(TRACK, id=55)], True)
+        assert session != db.session and memory.links[55] == original
+        assert db.recent(5, label="cup")[0]["hits"] == 2
+        assert db.recent(1, history=True)[0]["kind"] == "reappeared"
+        assert not db.recent(10, label="dog")
+        assert db.forget(original)
+        assert not db.recent(10) and not db.recent(10, history=True)
+        assert not db.forget(original)
+
+
+def test_prediction_miss_and_loss(store):
+    memory = ObjectMemory(store, settings("cpu"))
+    memory.update(0, GREEN, [TRACK], True)
+    ghost = replace(TRACK, observed=False, measurement=None)
+    memory.update(0.1, BLUE, [ghost], False)
+    memory.update(0.2, BLUE, [ghost], True)
+    assert store.recent(1)[0]["hits"] == 1
+    assert memory.risk == "missing"
+    memory.update(0.3, BLUE, [], True)
+    obj = store.recent(1)[0]
+    assert obj["source_s"] == 0 and obj["status"] == "track_lost"
+    event = store.recent(1, history=True)[0]
+    assert event["kind"] == "track_lost" and event["box"] is None
+    assert not memory.links
+
+
+def test_ambiguous_gallery(store):
+    m = ObjectMemory(store, settings("cpu"))
+    m.update(0, GREEN, [TRACK, replace(TRACK, id=2)], True)
+    old = set(m.links.values())
+    m.update(1, GREEN, [], True)
+    m.update(2, GREEN, [replace(TRACK, id=3)], True)
+    assert m.links[3] not in old
+    assert m.last_events[0]["kind"] == "uncertain"
+
+
+def test_competing_claims(store):
+    m = ObjectMemory(store, settings("cpu"))
+    m.update(0, GREEN, [TRACK], True)
+    oid = m.links[1]
+    m.update(1, GREEN, [], True)
+    m.update(2, GREEN, [replace(TRACK, id=2), replace(TRACK, id=3)], True)
+    assert oid not in m.links.values() and len(set(m.links.values())) == 2
+    assert m.events["uncertain"] == 2
+
+
+@pytest.mark.parametrize("changes", [dict(label="bottle"), dict(last_confidence=0.46)])
+def test_class_and_confidence_gates(store, changes):
+    m = ObjectMemory(store, settings("cpu"))
+    m.update(0, GREEN, [TRACK], True)
+    oid = m.links[1]
+    m.update(1, GREEN, [], True)
+    m.update(2, GREEN, [replace(TRACK, id=2, **changes)], True)
+    assert m.links[2] != oid
+
+
+def test_no_person_or_unconfirmed_memory(store):
+    m = ObjectMemory(store, settings("cpu"))
+    m.update(
+        0, GREEN, [replace(TRACK, label="person"), replace(TRACK, id=2, confirmed=False)], True
+    )
+    assert not store.recent(1) and not m.working
+
+
+def test_competing_labels(store):
+    m = ObjectMemory(store, settings("cpu"))
+    weaker = replace(TRACK, id=2, label="mug", last_confidence=0.51)
+    m.update(0, GREEN, [weaker, TRACK], True)
+    assert m.events["conflict_skips"] == 1
+    assert [r["label"] for r in store.recent(10)] == ["cup"]
+
+
+def test_expiration(store, monkeypatch):
+    cfg = settings("cpu", reid_seconds=2, retention_hours=1)
+    m = ObjectMemory(store, cfg)
+    m.update(0, GREEN, [TRACK], True)
+    oid = m.links[1]
+    m.update(1, GREEN, [], True)
+    m.update(4, GREEN, [replace(TRACK, id=2)], True)
+    assert m.links[2] != oid and len(store.recent(10)) == 2
+    future = store.recent(1)[0]["last_utc"] + 3601
+    monkeypatch.setattr("perceptloop.episodes.time", lambda: future)
+    assert store.recent(5) == []
+    monkeypatch.setattr("perceptloop.memory.time", lambda: future)
+    m.update(5, GREEN, [], True)
+    assert store.db.execute("SELECT COUNT(*) FROM objects").fetchone()[0] == 0
+    assert store.db.execute("SELECT COUNT(*) FROM events").fetchone()[0] == 0
+
+
+def test_caps_and_authoritative_measurement(store):
+    m = ObjectMemory(store, settings("cpu", memory_capacity=1, history_capacity=2))
+    m.update(0, GREEN, [TRACK, replace(TRACK, id=2)], True)
+    assert m.events["capacity_skips"] == 1
+    for i in range(1, 6):
+        m.update(i, GREEN, [replace(TRACK, box=(0, 0, 50, 50))], True)
+    assert store.recent(1)[0]["box"] == list(BOX)
+    assert len(store.recent(10, history=True)) == 2
+    m.update(6, GREEN, [], True)
+    m.update(7, BLUE, [replace(TRACK, id=3)], True)
+    assert len(store.recent(10)) == 1 and store.recent(1)[0]["id"] == m.links[3]
+
+
+def test_region_disagreement_and_replacement(store):
+    cfg = settings("cpu", policy="memory")
+    m = ObjectMemory(store, cfg)
+    scheduler = Scheduler(cfg)
+    scheduler.decide(0, 0, GREEN)
+    m.update(0, GREEN, [TRACK], True)
+    old = m.links[1]
+    assert m.check(GREEN) is None
+    decision = scheduler.decide(1, 0.1, BLUE, m.check(BLUE))
+    assert decision.reason == "memory_mismatch"
+    m.update(0.1, BLUE, [TRACK], True)
+    assert old != m.links[1] and m.events["track_lost"] == 1
+
+
+def test_memory_trigger_without_grayscale_motion(store):
+    # These very different BGR colors both map to gray 150.
+    magenta = np.full_like(GREEN, (255, 76, 255))
+    cfg = settings("cpu", policy="memory")
+    memory = ObjectMemory(store, cfg)
+    memory.update(0, GREEN, [TRACK], True)
+    scheduler = Scheduler(cfg)
+    scheduler.decide(0, 0, GREEN)
+    assert not scheduler.decide(1, 0.1, magenta).detect
+    d = scheduler.decide(2, 0.2, magenta, memory.check(magenta))
+    assert d.detect and d.motion == 0 and d.reason == "memory_mismatch"
+
+
+def test_recall_and_forget_cli(tmp_path, monkeypatch, capsys):
+    from perceptloop.cli import main
+
+    path = tmp_path / "scene.sqlite"
+    with closing(Episodes(path, create=True)) as db:
+        m = ObjectMemory(db, settings("cpu"))
+        m.update(0, GREEN, [TRACK], True)
+    for action in ("recall", "forget", "recall"):
+        monkeypatch.setattr(sys, "argv", ["perceptloop", action, "--db", str(path), "--id", "1"])
+        assert main() == 0
+    output = capsys.readouterr().out
+    assert '"label": "cup"' in output and '"deleted": true' in output
+    assert output.rstrip().endswith("[]")
+
+
+def test_reject_foreign_database(tmp_path):
+    path = tmp_path / "other.sqlite"
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("CREATE TABLE unrelated(example)")
+    before = path.read_bytes()
+    with pytest.raises(ValueError):
+        Episodes(path, create=True)
+    assert before == path.read_bytes()
+
+
+def test_reentry_diagnostic():
+    script = Path(__file__).resolve().parents[1] / "scripts" / "reentry.py"
+    r = json.loads(subprocess.check_output([sys.executable, str(script)]))
+    assert r["correct_links"] == 3
+    assert r["cases"]["ambiguous"]["event"] == "uncertain"
+    assert r["cases"]["novel"]["event"] == "appeared"
+    assert r["cases"]["same"]["delay_ms"] == 100
+
+
+@pytest.mark.parametrize(
+    "key", ["memory_capacity", "history_capacity", "reid_seconds", "retention_hours"]
+)
+def test_memory_settings(key):
+    with pytest.raises(ValueError):
+        settings("cpu", **{key: 0})

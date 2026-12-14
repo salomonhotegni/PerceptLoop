@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PerceptLoop · Sustained replay</title>
+<style>
+*{box-sizing:border-box}body{max-width:1120px;padding:3% 4%;margin:auto;background:#f1f5f6;color:#122e43;font:16px/1.5 system-ui}
+header{color:#00695e;font-weight:700;letter-spacing:.13em}h1{font-size:clamp(28px,5vw,46px);margin:8px 0;letter-spacing:-.04em}
+h2{font-size:21px;margin:0 0 12px}section{margin:18px 0;background:white;border:1px solid #d5e0e5;border-radius:14px;padding:20px;overflow:auto}
+p{color:#435f72;margin:8px 0}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;white-space:nowrap;font-size:14px}
+th,td{text-align:right;border-bottom:1px solid #dee7eb;padding:10px 8px}th:first-child,td:first-child{text-align:left}
+select{font:inherit;padding:5px;border-radius:5px;margin:0 12px 12px 0}label{display:inline-block}
+#plot{min-width:500px}svg{display:block;width:100%;font-size:13px;overflow:visible}
+strong{color:#00695e}.tag{padding:4px 10px;background:#d9f6ec;border-radius:6px;display:inline-block}
+</style>
+<header>PERCEPTLOOP &nbsp; / &nbsp; 20</header>
+<h1>Sustained replay</h1>
+<p id="setup"></p>
+<section><h2>Responsiveness by trial</h2>
+<table id="trials"></table>
+<p>Times in ms. Frame age starts after decode. Delivery ends when the detector result is collected, before memory association. Updates exclude the final drain. Late frames exceeded one frame interval.</p>
+<p>The scheduler can change detector work between runs. Read the rows in execution order.</p></section>
+<section>
+<h2>Within each run</h2>
+<label>Trial <select id="run"></select></label>
+<label>Metric <select id="metric">
+<option value="age95">Frame age p95 · ms</option><option value="memory95">Memory update p95 · ms</option>
+<option value="rss">Median process RSS · MiB</option><option value="reserved">Peak sampled GPU reserve · MiB</option>
+<option value="cpu">Median process CPU · %</option><option value="dropped">Dropped frames</option>
+<option value="views">Stored views</option><option value="objects">Stored objects</option>
+</select></label>
+<div id="plot"></div>
+<p id="detail" aria-live="polite"></p>
+<p>Each bar covers up to 10 seconds of source time. Hover for values. CPU use of 100% corresponds to one logical core. GPU allocator samples require an idle worker.</p>
+</section>
+<section><h2>File-backed memory</h2><table id="storage"></table>
+<p>Object lookups include empty histories. Storage counts are from the end of each run. Cache bytes exclude temporary allocations and Python overhead.</p></section>
+<section><h2>Controlled lifecycle test</h2><strong id="parity" class="tag"></strong>
+<p>Six sessions with a simulated clock, 32 object slots and 96 event slots. The accelerated and scalar runs must agree on every event and storage checkpoint.</p>
+<table id="life"></table>
+<p>Deleting rows frees pages for reuse. The database and allocated CPU arrays can remain at their previous sizes after expiry.</p></section>
+<script>
+const data=@DATA;
+const el=id=>document.getElementById(id),run=el('run'),metric=el('metric');
+const fmt=x=>x==null?'—':typeof x==='number'?Number(x.toFixed(2)).toLocaleString('en-US'):x;
+function table(id,columns,rows){
+ const t=el(id),h=t.createTHead().insertRow();
+ for(const c of columns){const th=document.createElement('th');th.textContent=c;h.append(th)}
+ const body=t.createTBody();for(const r of rows){const tr=body.insertRow();for(const x of r)tr.insertCell().textContent=fmt(x)}
+}
+el('setup').textContent=data.trials.length+' isolated '+data.device.toUpperCase()+' trials · '+data.seconds+' s each · '+data.fps+' fps · DAVIS replay · 480 seeded objects';
+table('trials',['Run','Processed','Drops','Late','Inferred','Passes','Stale','Age p95','Delivery p95','Update p95'],
+ data.trials.map(t=>[t.name,t.processed,t.dropped,t.late,t.inferred,t.passes,t.stale,t.age95,t.delivery95,t.memory95]));
+table('storage',['Run','Objects','Views','Events','DB MiB','Cache MiB','Hits','Misses','Batch reads'],
+ data.trials.map(t=>[t.name,t.storage.objects,t.storage.views,t.storage.events,t.storage.database_bytes/2**20,t.cache?t.cache.array_bytes/2**20:null,t.cache?.hits,t.cache?.misses,t.cache?.batch_reads]));
+el('parity').textContent=data.life.identical_events+' identical events · '+data.life.returns+' verified returns';
+table('life',['Checkpoint','Objects','Views','Events','DB KiB','Free pages','Cached objects'],
+ data.life.snapshots.map(s=>[s.phase,s.storage.objects,s.storage.views,s.storage.events,s.storage.database_bytes/1024,s.storage.free_pages,s.cache.objects]));
+data.trials.forEach((t,i)=>run.add(new Option(t.name,i)));
+function draw(){
+ const t=data.trials[run.value],w=t.windows,k=metric.value,v=w.map(a=>a[k]??a.storage?.[k]),max=Math.max(.001,...v.map(x=>x??0)),step=870/w.length;
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+ svg.setAttribute('viewBox','0 0 960 208');el('plot').replaceChildren(svg);
+ function add(tag,attrs,text,parent=svg){const n=document.createElementNS(svg.namespaceURI,tag);
+ for(const [a,b] of Object.entries(attrs))n.setAttribute(a,b);if(text!=null)n.textContent=text;parent.append(n);return n}
+ for(let i=0;i<=4;i++){let y=175-40*i;add('path',{d:'M78 '+y+'h870',stroke:'#d5e0e5'});add('text',{x:68,y:y+4,'text-anchor':'end',fill:'#435f72'},fmt(max*i/4))}
+ v.forEach((x,i)=>{const a=78+i*step,b=(x??0)/max*160;
+ const rect=add('rect',{x:a+step*.1,y:175-b,width:step*.8,height:b,rx:2,fill:t.cache?'#007967':'#365fa2'});
+ add('title',{},w[i].seconds+' s · '+fmt(x),rect);
+ if(i%Math.ceil(w.length/10)===0)add('text',{x:a+step*.5,y:197,'text-anchor':'middle',fill:'#435f72'},w[i].seconds+'s')});
+ el('detail').textContent='First window '+fmt(v[0])+' · Last window '+fmt(v.at(-1))+' · Peak sampled RSS '+fmt(t.peak_rss)+' MiB · Peak GPU reserve '+fmt(t.gpu.peak_reserved_mib)+' MiB';
+}
+run.onchange=metric.onchange=draw;draw();
+</script></html>

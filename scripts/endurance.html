@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PerceptLoop · Endurance</title>
+<style>
+body{background:#f4f6f5;color:#182f33;font:16px/1.5 system-ui;margin:4vw auto;max-width:1120px;padding:0 18px}
+header{color:#17665e;font-weight:700;letter-spacing:.1em}h1{font-size:clamp(2rem,5vw,3rem);margin:.2em 0;letter-spacing:-.04em}
+section{background:white;border:1px solid #d6dfdc;border-radius:12px;padding:20px;margin-top:20px;overflow:auto}
+h2{font-size:1.15rem;margin:0 0 .6em}p{max-width:85ch;color:#466064}
+select{font:inherit;padding:5px;border:1px solid #859c9a;border-radius:5px;background:white}
+table{width:100%;font-size:14px;border-collapse:collapse;font-variant-numeric:tabular-nums;white-space:nowrap}
+td,th{text-align:right;border-bottom:1px solid #dce5e2;padding:9px 7px}td:first-child,th:first-child{text-align:left}
+svg{display:block;width:100%;min-width:620px}svg text{font:13px system-ui;fill:#466064}
+label{display:inline-block;margin:4px 18px 4px 0}tr.active{background:#e2f5ee}
+</style>
+<header>PERCEPTLOOP &nbsp; / &nbsp; STUDY 25</header>
+<h1>Ten minutes under load</h1>
+<p>Six fresh processes, one 30 FPS replay. Each run starts with 480 stored objects. Frame age starts after decode. Delivery ends when the worker result is collected, including stale results and the final drain.</p>
+<section><h2>Full traces · milliseconds</h2><table id="timing"></table>
+<p>Covered counts target frames with a matching class and at least 0.5 overlap (IoU), divided by all annotated target frames. The clips repeat.</p></section>
+<section>
+<label>Trial <select id="trial"></select></label><label>Metric <select id="metric"></select></label>
+<svg viewBox="0 0 960 254" role="img" aria-label="Ten-second source windows"></svg>
+<div id="detail" aria-live="polite"></div>
+<p>Each point represents ten seconds of source time. Hover for values. Gaps indicate missing samples. Allocator sampling pauses during pending inference.</p>
+</section>
+<section><h2>Process and allocator memory · MiB</h2><table id="memory"></table>
+<p>RSS levels are medians of ten-second medians. CUDA levels are medians of sampled ten-second maxima. Peak RSS includes start and exit. Allocator peaks come from PyTorch and exclude driver overhead. Free memory is device-wide.</p></section>
+<section><h2>Reopened SQLite histories</h2><table id="storage"></table>
+<p>Limits are 512 objects, 8,192 events and 16 views per object. Removed counts use SQLite sequence numbers minus live rows. Database file size can remain high as pages become reusable.</p></section>
+<script>
+const {trials}=@DATA;
+const $=id=>document.getElementById(id),fmt=x=>x==null?'—':Number(x.toFixed(2)).toLocaleString('en-US');
+const metrics={'RSS median (MiB)':w=>w.rss,'CUDA reserved peak (MiB)':w=>w.reserved,'CUDA allocated peak (MiB)':w=>w.allocated,'Device free minimum (MiB)':w=>w.min_free,'Frame age p99 (ms)':w=>w.age99,'Delivery p95 (ms)':w=>w.delivery95,'Dropped frames':w=>w.dropped,'Stale requests':w=>w.stale,'Objects':w=>w.storage?.objects,'Events':w=>w.storage?.events,'Views':w=>w.storage?.views,'Database (MiB)':w=>w.storage?.database_bytes/1048576||null,'Cache (MiB)':w=>w.cache?w.cache.array_bytes/1048576:null};
+trials.forEach(t=>$('trial').add(new Option(t.name)));
+Object.keys(metrics).forEach(k=>$('metric').add(new Option(k)));
+function table(id,head,values){
+ $(id).innerHTML='<thead><tr><th>Trial</th>'+head.split('|').map(s=>'<th>'+s+'</th>').join('')+'</tr></thead><tbody>'+trials.map((t,i)=>'<tr class="'+(i===$('trial').selectedIndex?'active':'')+'"><th>'+t.name+'</th>'+values(t).map(x=>'<td>'+(typeof x==='string'?x:fmt(x))+'</td>').join('')+'</tr>').join('')+'</tbody>';
+}
+function draw(){
+ const t=trials[$('trial').selectedIndex],m=$('metric').value,v=t.windows.map(metrics[m]),valid=v.filter(x=>x!=null);
+ table('timing','Processed|Drops|Requests|Stale|Age p95|Age p99|Delivery p95|Delivery p99|Covered',r=>[r.processed,r.dropped,r.inferred,r.stale,r.age95,r.age99,r.delivery95,r.stages.delivery_ms.p99,fmt(100*r.coverage.total.covered/r.coverage.total.targets)+'%']);
+ table('memory','RSS min 2|RSS min 9|RSS min 10|RSS peak|Reserved min 2|Reserved min 10|Reserved peak|Allocated peak',r=>[r.trends.rss.minute2,r.trends.rss.minute9,r.trends.rss.minute10,r.resources.peak_sampled_rss_mib,r.trends.reserved.minute2,r.trends.reserved.minute10,r.gpu?.peak_reserved_mib,r.gpu?.peak_allocated_mib]);
+ table('storage','Objects|Events|Views|Max views / ID|Objects removed|Events removed|DB MiB|Integrity',r=>[r.storage.objects,r.storage.events,r.storage.views,r.storage_audit.max_views,r.removed.objects,r.removed.events,r.storage.database_bytes/1048576,r.storage_audit.integrity]);
+ $('detail').textContent=t.name+' · '+valid.length+' sampled windows · '+t.samples+' resource samples · '+t.allocator_samples+' allocator samples';
+ const svg=document.querySelector('svg');
+ if(!valid.length){svg.innerHTML='<text x="80" y="130">No samples for this metric on this run</text>';return}
+ const lo=Math.min(...valid),hi=Math.max(...valid),pad=Math.max(.1,(hi-lo)*.08),a=Math.max(0,lo-pad),b=hi+pad;
+ const X=i=>80+(i+1)*14,Y=y=>212-190*(y-a)/(b-a);
+ let s='';
+ for(let i=0;i<=4;i++){let y=212-47.5*i;s+='<path stroke="#d6dfdc" d="M80 '+y+'H920"/><text x="72" y="'+(y+5)+'" text-anchor="end">'+fmt(a+(b-a)*i/4)+'</text>'}
+ for(let i=0;i<=10;i++)s+='<text x="'+X(i*6-1)+'" y="240" text-anchor="middle">'+i+'m</text>';
+ v.forEach((y,i)=>{if(y==null)return;
+ if(v[i-1]!=null)s+='<line x1="'+X(i-1)+'" x2="'+X(i)+'" y1="'+Y(v[i-1])+'" y2="'+Y(y)+'" stroke="#02796a" stroke-width="2"/>';
+ s+='<circle cx="'+X(i)+'" cy="'+Y(y)+'" r="3" fill="#02796a"/><rect x="'+(X(i)-7)+'" width="14" height="215" fill="transparent"><title>'+i*10+'–'+(i+1)*10+' s · '+fmt(y)+'</title></rect>'});
+ svg.innerHTML=s;
+}
+$('trial').onchange=$('metric').onchange=draw;draw();
+</script></html>

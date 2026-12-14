@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PerceptLoop · Real-time replay</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f6f4;color:#16333a;font:16px/1.5 system-ui;font-variant-numeric:tabular-nums}
+header{background:#102e35;color:white}header>div,main{max-width:1120px;padding:26px 4%;margin:auto}
+nav,section>div:first-child{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+nav,b{font-weight:650}nav{color:#c3f6ad}h1{font-size:clamp(28px,4vw,48px);letter-spacing:-.04em;margin:28px 0 0}
+h2{font-size:22px;margin:0}section{border:1px solid #dae4e0;background:white;border-radius:16px;margin-bottom:18px;padding:22px}
+p{color:#49646a;font-size:15px}select{font:inherit;background:white;padding:8px;border:1px solid #b1c7c0;border-radius:8px}
+.scroll{overflow:auto}table{border-collapse:collapse;width:100%;text-align:right;white-space:nowrap}th,td{padding:10px 8px;border-bottom:1px solid #e6eeea}th{font-size:13px}th:first-child,td:first-child{text-align:left}
+canvas{display:block;width:100%;height:78px;background:#f4f7f6;margin:6px 0 16px}
+input{width:100%;accent-color:#147e73}output{display:block;color:#115e57;font-weight:600}
+</style>
+<header><div><nav><span>◉ ◉　PerceptLoop</span><span>RESEARCH　/　08</span></nav>
+<h1>Keeping up with the camera</h1>Headless paced replay · SSDLite320 · Spline policy · 6 Hz target</div></header>
+<main><section><div><h2>Frame delivery</h2><label>Source rate　<select id="fps"><option value="30">30 FPS</option><option value="60" selected>60 FPS</option></select></label></div>
+<p id="info"></p>
+<div class="scroll"><table><thead><tr><th>Mode</th><th>Calls</th><th>Dropped</th><th>On time</th><th>Frame p95</th><th>HOTA</th><th>On-time HOTA</th><th>IDF1</th></tr></thead><tbody id="metrics"></tbody></table></div>
+<p>HOTA and IDF1 include all source frames. Drops count as empty predictions. On-time HOTA also removes predictions that missed the frame deadline. Frame latency starts after decoding.</p>
+<p id="delay"></p></section>
+<section><h2>Latency by source frame</h2>
+<p>Teal marks on-time frames, orange marks late frames and dark vertical lines mark drops. The horizontal line is one frame interval. Heights are capped at 100 ms.</p>
+<b>Synchronous</b><canvas id="sync"></canvas><b>Asynchronous</b><canvas id="async"></canvas>
+<label>Inspect a frame<input id="cursor" type="range" min="0" value="0"></label><output id="detail"></output></section>
+<p>Four repeated DAVIS clips with hard cuts. Each mode ran once per rate. This measures a paced video source without GUI rendering. Detector results never revise earlier output.</p></main>
+<script>
+const data=__DATA__, el=id=>document.getElementById(id),pct=x=>(100*x).toFixed(2)+"%",ms=x=>x==null?"dropped":x.toFixed(2)+" ms";
+function inspect(){
+const rate=+el("fps").value,r=data[rate],i=+el("cursor").value;
+el("detail").textContent="Frame "+i+" · "+(i/rate).toFixed(2)+" s · Sync "+ms(r.sync.latency[i])+" · Async "+ms(r.async.latency[i]);
+for(const mode of ["sync","async"]){
+const canvas=el(mode),ctx=canvas.getContext("2d"),a=r[mode].latency;
+canvas.width=a.length*2;canvas.height=156;
+a.forEach((v,j)=>{ctx.fillStyle=v==null?"#263e46":v>1000/rate?"#cb5b22":"#138477";ctx.fillRect(j*2,156,2,-(v==null?156:Math.max(4,v*1.56)))});
+ctx.fillStyle="#748b85";ctx.fillRect(0,156-1560/rate,canvas.width,2);ctx.fillStyle="#3855dc";ctx.fillRect(i*2,0,3,156)
+}}
+function render(){
+const rate=+el("fps").value,r=data[rate];
+el("cursor").max=r.sync.captured-1;el("cursor").value=0;
+el("info").textContent=r.sync.captured+" source frames per mode · "+ms(1000/rate)+" frame deadline";
+el("metrics").replaceChildren();
+for(const [mode,x] of Object.entries(r)){
+const row=el("metrics").insertRow();
+for(const value of [mode,x.inferred,x.dropped,pct(x.on_time/x.captured),ms(x.end_to_end_ms.p95),pct(x.HOTA),pct(x.timely.HOTA),pct(x.IDF1)])row.insertCell().textContent=value}
+el("delay").textContent="Async detector delivery p95 was "+ms(r.async.delivery_p95_ms)+". The tracker accepted "+r.async.accepted+" results and discarded "+r.async.stale+" stale results.";
+inspect()}
+el("fps").onchange=render;el("cursor").oninput=inspect;render()
+</script></html>

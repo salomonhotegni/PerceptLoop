@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PerceptLoop · Object returns</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#16333a;background:#f2f6f4;font:15px/1.5 system-ui;font-variant-numeric:tabular-nums}
+header{background:#102e35;color:white}header>div,main{max-width:1120px;padding:26px 4%;margin:auto}
+nav,.flex{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+nav{font-weight:650;color:#c3f6ad}h1{font-size:clamp(28px,4vw,48px);letter-spacing:-.04em;margin:28px 0 0}
+h2{font-size:21px;margin:0}section{background:white;border:1px solid #dae4e0;border-radius:16px;margin-bottom:18px;padding:20px}
+p{color:#49646a}select{font:inherit;background:white;padding:8px;border:1px solid #b1c7c0;border-radius:8px}
+.scroll{overflow:auto}table{border-collapse:collapse;width:100%;text-align:right;white-space:nowrap}th,td{padding:9px 7px;border-bottom:1px solid #e6eeea}th{font-size:13px}th:first-child,td:first-child{text-align:left}
+.good{color:#066554;background:#e6f6ed}.bad{color:#a63f1b;background:#ffefe8}.dim{color:#68777c}
+#msg{padding:14px;background:#edf5f2;border-radius:10px;font-weight:600}
+</style>
+<header><div><nav><span>◉ ◉　PerceptLoop</span><span>RESEARCH　/　11</span></nav>
+<h1>Recognizing returning objects</h1>16 evaluation clips · 14 same-class distractor pairs · Simulated one-hour gap</div></header>
+<main><section><div class="flex"><h2>Across sessions</h2>
+<label>Appearance　<select id="mode"><option value="hybrid">Hybrid</option><option value="color">Color</option></select></label>
+<label>Reference　<select id="window"><option value="short">6 frames</option><option value="extended">Up to 30 frames</option></select></label></div>
+<p id="msg"></p>
+<div class="scroll"><table><thead><tr><th>Matcher</th><th>Cutoff</th><th>Correct returns</th><th>False merges</th><th>Covered returns</th><th>Covered negatives</th><th>Samples</th><th>Extra KiB</th></tr></thead><tbody id="main"></tbody></table></div>
+<p>Coverage requires a measured target in both sessions. Uncovered positives count against recall. Extra storage is the sum of prototype vectors across reference databases and excludes SQLite overhead.</p></section>
+<section><div class="flex"><h2>Inspect the pairs</h2><label>Show　<select id="filter"><option value="all">All pairs</option><option value="returns">Returns</option><option value="negatives">Distractors</option><option value="changes">Changed decisions</option></select></label></div>
+<div class="scroll"><table><thead><tr><th>Reference → query</th><th>Original</th><th>One slot</th><th>Four slots</th></tr></thead><tbody id="pairs"></tbody></table></div>
+<p id="count"></p></section>
+<section><h2>Threshold selection</h2><p>Eight separate calibration clips, six-frame windows and four slots. Minimize false merges first, maximize correct returns second and use the highest cutoff to break ties.</p>
+<div class="scroll"><table><thead><tr><th>Cutoff</th><th>Covered returns</th><th>Correct returns</th><th>Covered negatives</th><th>False merges</th></tr></thead><tbody id="cal"></tbody></table></div></section>
+<p>One detector pass per frame supplies every matcher. Test subjects are objects from DAVIS clips. The gap changes the clock only. Scores are similarity thresholds, not probabilities.</p></main>
+<script>
+const data=__DATA__,el=id=>document.getElementById(id);
+function row(id,values){const tr=el(id).insertRow();for(const v of values)tr.insertCell().textContent=v;return tr}
+function state(t){return !t.covered?"Uncovered":t.positive?(t.linked?"Recovered":"Missed"):(t.linked?"False merge":"Rejected")}
+function render(){
+const mode=el("mode").value,models=data[el("window").value][mode],filter=el("filter").value;
+const rows=Object.values(models);
+for(const id of ["main","pairs","cal"])el(id).replaceChildren();
+el("msg").textContent="Four slots recovered "+models.four.correct+" of "+models.four.positives+" returns. One slot recovered "+models.one.correct+".";
+rows.forEach((v,i)=>row("main",[["Original","One slot","Four slots"][i],v.threshold.toFixed(2),v.correct+" / "+v.positives,v.false_merges+" / "+v.negatives,v.positive_coverage,v.negative_coverage,v.prototypes,(v.extra_bytes/1024).toFixed(2)]));
+models.original.trials.forEach((t,i)=>{
+const results=rows.map(v=>state(v.trials[i]));
+if((filter==="returns"&&!t.positive)||(filter==="negatives"&&t.positive)||(filter==="changes"&&new Set(results).size===1))return;
+const tr=row("pairs",[t.reference+" → "+t.query,...results]);
+results.forEach((v,j)=>tr.cells[j+1].className=v==="Uncovered"?"dim":["Recovered","Rejected"].includes(v)?"good":"bad")
+});
+el("count").textContent=el("pairs").rows.length+" pairs shown";
+for(const v of data.calibration[mode]){const tr=row("cal",[v.threshold.toFixed(2),v.positive_coverage,v.correct,v.negative_coverage,v.false_merges]);if(v.threshold===models.four.threshold)tr.className="good"}
+}
+for(const id of ["mode","window","filter"])el(id).onchange=render;
+render()
+</script></html>

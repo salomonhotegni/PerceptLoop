@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PerceptLoop · Independent validation</title>
+<style>
+*{box-sizing:border-box}body{max-width:1180px;margin:auto;padding:3% 4%;background:#eef3f6;color:#15304a;font:16px/1.5 system-ui}
+header{font-weight:bold;letter-spacing:.13em;color:#00695e}h1{font-size:clamp(28px,5vw,47px);letter-spacing:-.04em;margin:8px 0}
+section{margin:18px 0;padding:20px;background:white;border:1px solid #d5e0e5;border-radius:14px;overflow:auto}
+h2{font-size:21px;margin:0 0 12px}p{color:#435f72;margin:8px 0}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;white-space:nowrap;font-size:14px}
+th,td{text-align:right;border-bottom:1px solid #dee7eb;padding:10px 8px}th:first-child,td:first-child{text-align:left;font-weight:bold}
+select{font:inherit;padding:5px;border-radius:5px;margin:0 12px 8px 0}label{display:inline-block}
+tr.alert{color:#953513;background:#fff2e8}#decision{background:#12354c;color:white;border:0}#decision p{color:#daebf2}
+.track{height:9px;border-radius:6px;overflow:hidden;background:#e6edf2;min-width:120px}.fill{height:100%;background:#4367a3}
+tr:nth-child(even) .fill{background:#007566}#pairs{max-height:450px;overflow:auto}#pairs th{position:sticky;top:0;background:#f3f6fa}small{color:#496175}
+</style>
+<header>PERCEPTLOOP &nbsp; / &nbsp; 24</header>
+<h1>Independent identity validation</h1>
+<p>12 held-out DAVIS sequences · Simulated one-hour restart · 24 fps source clock</p>
+<section id="decision"><h2 id="choice"></h2><p id="reasons"></p></section>
+<label>Evidence <select id="lane"><option value="detector">SSDLite + tracker</option><option value="boxes">Annotated boxes · strong</option><option value="weak">Annotated boxes · weak start</option></select></label>
+<p id="info"></p>
+<section><h2>Returns and same-class distractors</h2>
+<table id="results"></table>
+<p>Correct and false links use scorable pairs as denominators. An unsupported pair lacks a reference ID or query ID. A dash means no eligible pairs. The bar shows the share of visible target frames linked to any ID.</p>
+<small>Each query is scored at three overlapping lengths. Counts across lengths are correlated.</small></section>
+<label>Query length <select id="length"><option>2</option><option>6</option><option selected>12</option></select> frames</label>
+<section><h2>Where coverage was lost</h2><table id="loss"></table>
+<p id="delay"></p><small>Delay starts at the first query frame. It measures source time before assignment, excluding unassigned queries. The paired change compares only queries with both reference and query IDs in both modes.</small></section>
+<section><h2>Pair inspection</h2>
+<label>Filter <select id="filter"><option value="change">Changed outcomes</option><option value="false">False links</option><option value="negative">All distractors</option><option value="all">All pairs</option></select></label>
+<p id="count"></p>
+<div id="pairs"><table id="audit"></table></div>
+<p>The number after each clip name is the annotated instance. Orange marks a false link in either mode.</p></section>
+<script>
+const data=@DATA, el=id=>document.getElementById(id), modes=['immediate','deferred'];
+el('choice').textContent=data.recommendation;el('reasons').textContent=data.reasons.join(' · ');
+const pair=(n,d)=>d?n+' / '+d:'—', ms=x=>x==null?'—':x.toFixed(1),title=x=>x[0].toUpperCase()+x.slice(1);
+function table(id,headers){
+ const t=el(id);t.replaceChildren();const h=t.createTHead().insertRow();
+ for(const x of headers){const th=document.createElement('th');th.textContent=x;h.append(th)}
+ const body=t.createTBody();return (values,warning=false)=>{const tr=body.insertRow();if(warning)tr.className='alert';
+ for(const x of values){const td=tr.insertCell();if(x instanceof Node)td.append(x);else td.textContent=x}};
+}
+function bar(n,d){const box=document.createElement('div'),fill=document.createElement('div');
+ box.className='track';fill.className='fill';fill.style.width=(100*n/d)+'%';box.append(fill);box.title=n+' of '+d;return box}
+const names={missing_reference:'No reference ID',no_measurement:'No measurement',unassigned:'Unassigned',separate:'Separate ID',linked:'Same ID'};
+function draw(){
+ const lane=el('lane').value,length=Number(el('length').value),filter=el('filter').value;
+ const cells=data.cells.filter(c=>c.lane===lane),cell=cells.find(c=>c.frames===length);
+ el('info').textContent=lane==='detector'?'10 clips, 14 targets. Both policies use the same 400 full-frame detections.':
+ '12 clips, 22 targets. Controlled preconfirmed tracks with annotated boxes and synthetic confidence. '+(lane==='weak'?'First two query frames at 0.50, then 0.95.':'All observations at 0.95.');
+ const row=table('results',['Policy','Frames','Correct','False','Unsupported','Linked frames','Linked %']);
+ for(const c of cells)for(const mode of modes){const m=c[mode];row([title(mode),c.frames,pair(m.correct,m.pos),pair(m.false,m.neg),pair(m.total-m.supported,m.total),bar(m.linked,m.visible),(100*m.linked/m.visible).toFixed(1)+'%'])}
+ const loss=table('loss',['Policy','No reference ID','No measurement','Unassigned','Assigned','Delay p50 ms','Delay p95 ms']);
+ for(const mode of modes){const m=cell[mode],u=m.unsupported;loss([title(mode),u.missing_reference||0,u.no_measurement||0,u.unassigned||0,m.assigned,ms(m.median),ms(m.p95)])}
+ el('delay').textContent=cell.shared+' pairs scorable in both modes · Median paired delay change '+ms(cell.median_delta)+' ms';
+ const add=table('audit',['Reference','Query','Start','Target','Immediate','Deferred','Waits']);
+ const key=r=>JSON.stringify([r.reference,r.query,r.start,r.frames]);
+ const alt=new Map(data.pairs[lane].deferred.map(r=>[key(r),r]));let count=0;
+ for(const a of data.pairs[lane].immediate){if(a.frames!==length)continue;const b=alt.get(key(a));
+ const error=!a.positive&&(a.ever_same||b.ever_same);
+ if(filter==='change'&&a.reason===b.reason&&a.ever_same===b.ever_same||filter==='false'&&!error||filter==='negative'&&a.positive)continue;
+ add([a.reference,a.query,a.start,a.positive?'Return':'Different',names[a.reason],names[b.reason],b.waits],error);count++}
+ el('count').textContent=count+' of '+cell.immediate.total+' pairs shown';
+}
+for(const s of document.querySelectorAll('select'))s.onchange=draw;draw();
+</script></html>

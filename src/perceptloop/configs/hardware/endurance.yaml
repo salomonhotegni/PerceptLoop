@@ -1,0 +1,22 @@
+# Add --match-calibration with the local study artifact for calibrated runs.
+device: auto
+precision: fp32
+width: 1280
+height: 720
+size: 320
+confidence: 0.4
+buffer: 2
+policy: resource
+appearance: adaptive
+async_inference: true
+selective_recovery: true
+robust_memory: true
+long_reid_hours: 3
+reid_seconds: 2
+memory_capacity: 512
+history_capacity: 8192
+deadline_ms: 200
+fast_retrieval: true
+deadline_aware: true
+event_driven: true
+defer_identity: false

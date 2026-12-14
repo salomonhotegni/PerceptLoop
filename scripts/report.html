@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PerceptLoop · Policy evaluation</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182c32;background:#f4f6f3;font:15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header{background:#102e35;color:white}main,header>div{max-width:1180px;margin:auto;padding:26px 4vw}
+.flex,nav{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+nav{font-weight:650}nav span{color:#c3f6ad}small,label{font-size:12px;letter-spacing:.07em;font-weight:650;text-transform:uppercase}
+h1{font-size:clamp(28px,4vw,47px);letter-spacing:-.045em;line-height:1.05;margin:26px 0 12px}
+h2{font-size:21px;letter-spacing:-.03em;margin:0}p{margin:6px 0;color:#506569}header p{color:#c1d9da}
+section{background:white;border:1px solid #dfe6e2;border-radius:14px;padding:22px;margin-bottom:18px}
+select,button{color:inherit;background:white;font:inherit;cursor:pointer;border:1px solid #bccdc9;border-radius:7px;padding:8px 11px}button:hover,button:focus{background:#e5f4ed}
+.controls{margin:16px 0 8px;display:flex;gap:14px;flex-wrap:wrap}label select{margin-left:7px;font:14px system-ui;text-transform:none;letter-spacing:0}
+.chart{display:grid;grid-template-columns: minmax(0,2fr) minmax(210px,1fr);align-items:center;gap:22px}
+aside{background:#f1f6f5;padding:20px;border-radius:10px}aside strong{display:block;color:#006c5f;font-size:30px}
+svg{width:100%;display:block}svg text{font:13px system-ui;fill:#3e565c}circle{cursor:pointer}circle:hover{stroke:#122e35;stroke-width:3}
+table{width:100%;font-size:14px;border-collapse:collapse;white-space:nowrap}td,th{text-align:right;padding:10px 8px;border-bottom:1px solid #e6eceb}th{font-size:12px;color:#51676c}th:first-child,td:first-child{text-align:left}
+td button{border:0;padding:3px 6px;background:transparent}tr.active{background:#edf6f1}td b{color:#006655;font-weight:650}
+.scroll{overflow:auto}.sub{color:#537076;font-size:13px}.accent{color:#a84213}.legend{display:inline-block;width:10px;height:10px;background:#0b796d;border-radius:50%}
+#differences{margin:18px 0}.difference{display:grid;grid-template-columns:125px 1fr 66px;align-items:center;text-align:left;width:100%;border:0;border-bottom:1px solid #e5eeec;border-radius:0;font-size:14px;padding:7px 0}.difference i{height:11px;position:relative;background:linear-gradient(to right,#f1f5f4 49.8%,#7b9394 49.8% 50.2%,#f1f5f4 50.2%)}.difference b{display:block;position:absolute;height:100%}.difference span{text-align:right}
+@media(max-width:740px){.chart{grid-template-columns:1fr;gap:8px}main{padding:14px}section{padding:14px}.controls{gap:8px}svg text{font-size:16px}}
+</style>
+<header><div><nav><span>◉ ◉　PerceptLoop</span><small>Research report　/　05</small></nav>
+<h1>How often should the detector run?</h1>
+<p id="meta"></p></div></header>
+<main>
+<section hidden id="signals"><h2>Which signals help?</h2>
+<p>Each model uses the same 6 Hz target. HOTA differences are in percentage points across the full holdout. Positive values favor the model in that row. Each uniform comparison matches calls per clip.</p>
+<div class="scroll"><table><thead><tr><th>Model</th><th>Training CV RMSE</th><th>Actions changed vs timer</th><th>Calls</th><th>HOTA</th><th>vs timer</th><th>vs linear</th><th>vs uniform</th><th>95% interval vs uniform</th></tr></thead><tbody id="signalrows"></tbody></table></div>
+<p class="sub">Exploratory paired intervals resample eight clips. Timer and linear comparisons can differ in call count. Lower cross-validation error means better gain prediction.</p></section>
+<section hidden id="budgets"><h2>Choose a detector budget</h2>
+<p>Each row compares the learned policy with uniform sampling at the same number of calls. Select a rate to explore all four policies.</p>
+<div class="scroll"><table><thead><tr><th>Target</th><th>Calls</th><th>Learned HOTA</th><th>Uniform HOTA</th><th>Difference (pp)</th><th>95% interval (pp)</th></tr></thead><tbody id="rates"></tbody></table></div></section>
+<section>
+<div class="flex"><h2>Quality and cost</h2><select id="scene" aria-label="Sequence"><option value="">All validation clips</option></select></div>
+<div class="controls">
+<label>Quality<select id="quality"><option>HOTA</option><option>IDF1</option></select></label>
+<label>Cost<select id="cost"><option value="call_fraction">Detector calls (%)</option><option value="cost_ms_per_s">Detector ms / source s</option><option value="p95_ms">p95 latency (ms)</option><option value="rss_mib">Peak RSS (MiB)</option></select></label>
+</div>
+<div class="chart"><div><svg id="plot" viewBox="0 0 600 310" role="img" aria-label="Quality versus cost. All plotted values are available in the table."></svg>
+<p class="sub"><span class="legend"></span> Pareto frontier · Higher and farther left is better. Select a row to inspect overlapping points.</p></div>
+<aside aria-live="polite" id="detail"></aside></div>
+<div class="scroll"><table><thead><tr><th>Inspect policy</th><th>Calls</th><th>Call %</th><th>HOTA</th><th>IDF1</th><th>Switches</th><th>p95 ms</th><th>ms / s</th><th>RSS MiB</th><th>GPU MiB</th></tr></thead><tbody id="rows"></tbody></table></div>
+<p class="sub">Means weight each clip equally. Calls and switches are totals. GPU shows peak PyTorch allocation. Timing covers offline processing after decode.</p>
+</section>
+<section><h2>Selected policy versus uniform sampling</h2><p id="delta"></p>
+<div id="differences"></div>
+<p class="sub">HOTA differences in percentage points. Teal favors the selected policy. Orange favors uniform sampling. Choose a clip to inspect it above.</p>
+<p class="sub">Paired 95% bootstrap interval across all validation clips. Uniform sampling uses the selected policy’s actual call count per clip. The control knows the sequence length in advance.</p></section>
+<section id="links" hidden><h2>Object re-entry after an imposed gap</h2><div id="probe"></div><p class="sub">Coverage requires a stored observation matched to the annotated target in both windows. Uncovered positives count against recall.</p></section>
+<section hidden id="pressure"><h2>How does the queue handle faster playback?</h2>
+<p>Two paced replays per rate on bmx-trees. Drops occur before processing. Skips are intentional predictions on processed frames.</p>
+<div class="scroll"><table><thead><tr><th>Model</th><th>Source FPS</th><th>Captured</th><th>Processed</th><th>Dropped</th><th>Skipped</th><th>Calls</th><th>Mean p95 ms</th></tr></thead><tbody id="loadrows"></tbody></table></div></section>
+<p class="sub">DAVIS 2017 mask-derived boxes · SSDLite320 · Batch one · Exploratory tracking study. These are not official segmentation results.</p>
+</main>
+<script>
+const report=__RESULTS__;
+const rate=Number(new URLSearchParams(location.search).get("hz"));
+const data=report.budgets?.find(d=>d.hz===rate)??report.budgets?.[0]??report;
+const by=id=>document.getElementById(id);
+const names={selected:"Selected",resource:"Default thresholds",uniform:"Uniform",fixed:"Fixed-5",full:"Full",motion:"Motion",uncertainty:"Uncertainty",memory:"Memory"};
+const pct=x=>(100*x).toFixed(2)+"%", num=x=>x.toFixed(1);
+if(data.hz){
+names.selected="Learned";
+names.resource="Resource";
+names.fixed="Fixed-"+data.interval;
+document.querySelector("nav small").textContent="Research report / 06";
+document.querySelector("h1").textContent="Learned scheduling at "+data.hz+" Hz";
+document.title="PerceptLoop / "+data.hz+" Hz";
+document.querySelectorAll("section h2")[1].textContent="Learned policy versus uniform sampling";
+}
+let chosen="selected";
+if(data.ablations){
+Object.assign(names,{selected:"Linear",timer:"Timer only",no_memory:"Without memory",no_motion:"Without motion",no_risk:"Without uncertainty",spline:"Spline",uniform:"Uniform for linear"});
+document.querySelector("nav small").textContent="Research report / 07";
+document.querySelector("h1").textContent="Can visual signals beat a timer?";
+document.title="PerceptLoop / Signal comparison";
+by("delta").previousElementSibling.textContent="Linear model versus uniform sampling";
+by("signals").hidden=false;
+const pp=x=>(100*x).toFixed(2);
+for(const [k,d] of Object.entries(data.ablations)){
+const row=by("signalrows").insertRow(),ci=d.vs_uniform;
+for(const v of [names[k],data.models[k].rmse.toFixed(5),data.changed[k],data.val[k].calls,pct(data.val[k].HOTA),pp(d.vs_timer.delta),pp(d.vs_linear.delta),pp(ci.delta),"["+pp(ci.low)+", "+pp(ci.high)+"]"])row.insertCell().textContent=v;
+}
+if(data.paced){
+by("pressure").hidden=false;
+for(const r of data.paced){
+const row=by("loadrows").insertRow();
+for(const v of [names[r.policy],r.fps,r.captured,r.processed,r.dropped,r.skipped,r.inferred,num(r.p95)])row.insertCell().textContent=v;
+}}
+}
+if(report.budgets){
+by("budgets").hidden=false;
+for(const d of report.budgets){
+const row=by("rates").insertRow(),btn=document.createElement("button"),ci=d.paired.HOTA;
+if(d===data)row.className="active";
+btn.textContent=d.hz+" Hz";
+btn.onclick=()=>{location.search="?hz="+d.hz};
+row.insertCell().append(btn);
+for(const v of [d.val.selected.calls,pct(d.val.selected.HOTA),pct(d.val.uniform.HOTA),(100*ci.delta).toFixed(2),"["+[ci.low,ci.high].map(x=>(100*x).toFixed(2)).join(", ")+"]"])row.insertCell().textContent=v;
+}}
+by('meta').textContent=Object.keys(data.sequences).length+" validation clips   /   "+data.val.selected.frames+" frames   /   "+data.device;
+for(const n of Object.keys(data.sequences))by("scene").add(new Option(n,n));
+const interval=data.paired.HOTA;
+by('delta').textContent="Mean HOTA difference "+(100*interval.delta).toFixed(2)+" percentage points · 95% interval ["+(100*interval.low).toFixed(2)+", "+(100*interval.high).toFixed(2)+"]"+(interval.low<=0&&interval.high>=0?" · No clear advantage.":"");
+const differences=Object.entries(data.sequences).map(([name,d])=>[name,100*(d.selected.HOTA-d.uniform.HOTA)]).sort((a,b)=>b[1]-a[1]);
+const range=Math.max(.01,...differences.map(v=>Math.abs(v[1])));
+for(const [name,d] of differences){
+const btn=document.createElement("button"),track=document.createElement("i"),bar=document.createElement("b"),value=document.createElement("span");
+btn.className="difference";btn.textContent=name;value.textContent=(d>0?"+":"")+d.toFixed(2);
+bar.style.width=Math.abs(d)*49/range+"%";bar.style[d>=0?"left":"right"]="50%";bar.style.background=d>=0?"#0b796d":"#bf5220";
+track.append(bar);btn.append(track,value);by("differences").append(btn);
+btn.onclick=()=>{by('scene').value=name;chosen="selected";render();by('scene').focus();by('scene').scrollIntoView({block:'center'})};
+}
+if(data.retrieval){by("links").hidden=false;for(const k of ["color","hybrid"]){
+const r=data.retrieval[k],p=document.createElement("p");p.textContent=k.toUpperCase()+"   /   "+r.coverage+" of "+r.trials.length+" pairs covered · "+r.correct+" correct links · "+r.false_merges+(r.false_merges===1?" false merge":" false merges")+" · "+pct(r.recall)+" recall";by("probe").append(p)}}
+function render(){
+const a=data.sequences[by("scene").value]||data.val, q=by("quality").value, c=by("cost").value;
+const pts=Object.entries(a).map(([k,r])=>({k,r,x:r[c]*(c=="call_fraction"?100:1),y:r[q]*100})).sort((u,v)=>u.x-v.x||v.y-u.y);
+const front=pts.filter(p=>!pts.some(t=>t.x<=p.x&&t.y>=p.y&&(t.x<p.x||t.y>p.y)));
+const x0=Math.max(0,Math.floor(pts[0].x-(pts.at(-1).x-pts[0].x)*.04)),x1=Math.max(x0+1,Math.min(c=="call_fraction"?100:Infinity,Math.ceil(pts.at(-1).x+(pts.at(-1).x-pts[0].x)*.04))), y0=Math.max(0,Math.floor(Math.min(...pts.map(t=>t.y))-3)),y1=Math.min(100,Math.ceil(Math.max(...pts.map(t=>t.y))+3));
+const X=v=>62+(v-x0)*506/(x1-x0),Y=v=>263-(v-y0)*233/(y1-y0);
+let s="";
+for(let i=0;i<5;i++){const u=x0+(x1-x0)*i/4,v=y0+(y1-y0)*i/4;
+s+='<path stroke="#dce6e3" d="M62 '+Y(v)+'H568 M'+X(u)+' 30V263"/><text x="52" text-anchor="end" y="'+(Y(v)+5)+'">'+num(v)+'%</text><text x="'+X(u)+'" text-anchor="middle" y="286">'+num(u)+'</text>'}
+s+='<polyline stroke="#0b796d" stroke-width="2" fill="none" points="'+front.map(p=>X(p.x)+','+Y(p.y)).join(' ')+'"/>';
+by('rows').replaceChildren();
+for(const p of pts){const {r,k}=p, tr=by("rows").insertRow(),btn=document.createElement('button');
+btn.textContent=names[k];btn.onclick=()=>{chosen=k;render();by("row-"+k).focus({preventScroll:true})};btn.id="row-"+k;tr.insertCell().append(btn);
+if(front.includes(p))btn.style.color="#00695c";
+if(chosen==k)tr.className="active";
+for(const v of [r.calls,pct(r.call_fraction),pct(r.HOTA),pct(r.IDF1),r.IDSW,num(r.p95_ms),num(r.cost_ms_per_s),num(r.rss_mib),num(r.vram_mib)])tr.insertCell().textContent=v;
+s+='<circle data-id="'+k+'" fill="'+(front.includes(p)?'#0b796d':'#7b929c')+'" cx="'+X(p.x)+'" cy="'+Y(p.y)+'" r="6"><title>'+names[k]+' · '+pct(r[q])+'</title></circle>';
+}
+const p=pts.find(t=>t.k===chosen);
+s+='<circle fill="none" pointer-events="none" stroke="#cf581f" stroke-width="3" cx="'+X(p.x)+'" cy="'+Y(p.y)+'" r="10"/>';
+by("plot").innerHTML=s;
+by("plot").querySelectorAll("[data-id]").forEach(el=>el.onclick=()=>{chosen=el.dataset.id;render()});
+by("detail").innerHTML='<small class="accent">'+names[chosen]+'</small><strong>'+pct(p.r[q])+' '+q+'</strong><p>'+p.r.calls+' calls over '+p.r.frames+' frames</p><p>'+num(p.x)+' '+by('cost').selectedOptions[0].text+'</p><p class="sub">'+(front.includes(p)?'On the frontier':'Dominated on these axes')+'</p>';
+}
+for(const id of ['scene','cost','quality'])by(id).onchange=render;
+render();
+</script></html>

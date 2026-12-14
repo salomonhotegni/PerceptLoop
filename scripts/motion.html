@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PerceptLoop · Motion compensation</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f6f4;color:#16333a;font:16px/1.5 system-ui;font-variant-numeric:tabular-nums}
+header{background:#102e35;color:white}header>div,main{max-width:1120px;padding:26px 4%;margin:auto}
+nav,.flex{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+nav,b{font-weight:650}nav{color:#c3f6ad}h1{font-size:clamp(28px,4vw,48px);letter-spacing:-.04em;margin:28px 0 0}
+h2{font-size:22px;margin:0}section{border:1px solid #dae4e0;background:white;border-radius:16px;margin-bottom:18px;padding:22px}
+p{color:#49646a;font-size:15px}select{font:inherit;background:white;padding:8px;border:1px solid #b1c7c0;border-radius:8px}
+.scroll{overflow:auto}table{border-collapse:collapse;width:100%;text-align:right;white-space:nowrap}th,td{padding:7px 8px;border-bottom:1px solid #e6eeea}th{font-size:13px}th:first-child,td:first-child{text-align:left}
+i{display:block;width:100%;min-width:170px;height:12px;background:linear-gradient(to right,#eef4f3 49.8%,#45635e 49.8% 50.2%,#eef4f3 50.2%);position:relative}
+i span{display:block;position:absolute;height:100%}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:20px 0}.cards div{padding:14px;background:#eff6f3;border-radius:12px}.cards b{font-size:26px;display:block}
+</style>
+<header><div><nav><span>◉ ◉　PerceptLoop</span><span>RESEARCH　/　09</span></nav>
+<h1>Tracking between detections</h1><div id="meta"></div></div></header>
+<main><section><div class="flex"><h2>Matched detector replay</h2><label>Delay　<select id="delay"><option value="0">Immediate</option><option value="2" selected>2 frames</option></select></label><label>Metric　<select id="metric"><option>HOTA</option><option>IDF1</option></select></label></div>
+<div class="cards" id="cards"></div><p id="info"></p>
+<div class="scroll"><table><thead><tr><th>Sequence</th><th>Baseline</th><th>Flow</th><th>Change (pp)</th><th style="width:39%;text-align:center">← Baseline　·　Flow →</th></tr></thead><tbody id="clips"></tbody></table></div>
+<p>Equal weight per sequence. Intervals use 10,000 paired clip resamples. All clips appeared in earlier studies. The simulated delay is 83.3 ms at 24 FPS. Both trackers use identical detections every fourth frame.</p></section>
+<section><h2>Asynchronous playback</h2><p>Separate paced runs with a 6 Hz spline policy. Refresh decisions and detector calls can differ. On-time HOTA treats dropped and late frames as empty predictions.</p>
+<div class="scroll"><table><thead><tr><th>Source</th><th>Tracker</th><th>Calls</th><th>Drops</th><th>On time</th><th>Frame p95</th><th>HOTA</th><th>On-time HOTA</th><th>IDF1</th></tr></thead><tbody id="runs"></tbody></table></div>
+<p>Headless playback of four repeated DAVIS clips with hard cuts. Each mode ran once per rate. Frame latency starts after decoding.</p></section></main>
+<script>
+const data=__DATA__, el=id=>document.getElementById(id),pp=x=>(x*100).toFixed(2),pct=x=>pp(x)+"%",ms=x=>x.toFixed(2)+" ms";
+el("meta").textContent=Object.keys(data.metrics).length+" sequences · "+data.frames+" frames · "+data.calls+" shared detector calls";
+function render(){
+const d=el("delay").value,m=el("metric").value,r=data.summary.paired[d][m],cost=data.summary.p95_ms;
+el("cards").replaceChildren();
+for(const [k,v] of [["Baseline "+m,pct(r.baseline)],["Flow "+m,pct(r.flow)],["Change",pp(r.delta)+" pp"],["Flow tracking p95",ms(cost["flow"+d])]]){
+const a=document.createElement("div"),b=document.createElement("b");a.textContent=k;b.textContent=v;a.append(b);el("cards").append(a)}
+el("info").textContent="95% interval for the change in "+m+" is ["+pp(r.low)+", "+pp(r.high)+"] percentage points. Baseline tracking p95 was "+ms(cost["baseline"+d])+".";
+const rows=Object.entries(data.metrics).map(([name,v])=>[name,v["baseline"+d][m],v["flow"+d][m]]).sort((a,b)=>(b[2]-b[1])-(a[2]-a[1]));
+const max=Math.max(.001,...rows.map(([n,a,b])=>Math.abs(b-a)));
+el("clips").replaceChildren();
+for(const [name,a,b] of rows){
+const row=el("clips").insertRow();for(const v of [name,pct(a),pct(b),pp(b-a)])row.insertCell().textContent=v;
+const axis=document.createElement("i"),bar=document.createElement("span");bar.style.width=49*Math.abs(b-a)/max+"%";bar.style[b>=a?"left":"right"]="50%";bar.style.background=b>=a?"#09776c":"#cc5b26";axis.append(bar);row.insertCell().append(axis)
+}}
+el("metric").onchange=el("delay").onchange=render;render();
+for(const [rate,t] of Object.entries(data.paced))for(const k of ["baseline","flow"]){
+const r=t[k],row=el("runs").insertRow();for(const x of [rate+" FPS",k,r.inferred,r.dropped,pct(r.on_time/r.captured),ms(r.end_to_end_ms.p95),pct(r.HOTA),pct(r.timely.HOTA),pct(r.IDF1)])row.insertCell().textContent=x}
+</script></html>

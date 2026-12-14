@@ -1,0 +1,24 @@
+seed: 42
+penalty: 0.1
+fps: 24
+warmup: 5
+bootstrap: 10000
+budget_hz: 6
+grid:
+  uncertainty: [0.12, 0.24]
+  motion_threshold: [0.01, 0.04]
+train:
+  bear: bear
+  bus: bus
+  car-turn: car
+  dog-agility: dog
+  elephant: elephant
+val:
+  blackswan: bird
+  car-roundabout: car
+  car-shadow: car
+  cows: cow
+  dog: dog
+  drift-chicane: car
+  drift-straight: car
+  libby: dog

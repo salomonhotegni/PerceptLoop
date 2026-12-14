@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PerceptLoop · Object permanence</title>
+<style>
+*{box-sizing:border-box}body{max-width:1160px;margin:auto;padding:3% 4%;background:#eef3f6;color:#15304a;font:16px/1.5 system-ui}
+header{font-weight:bold;letter-spacing:.13em;color:#00695e}h1{font-size:clamp(28px,5vw,47px);letter-spacing:-.04em;margin:8px 0}
+section{margin:18px 0;padding:20px;background:white;border:1px solid #d5e0e5;border-radius:14px;overflow:auto}
+h2{font-size:21px;margin:0 0 12px}p{color:#435f72;margin:8px 0}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;white-space:nowrap;font-size:14px}
+th,td{text-align:right;border-bottom:1px solid #dee7eb;padding:11px 8px}th:first-child,td:first-child{text-align:left;font-weight:bold}
+select{font:inherit;padding:5px;border-radius:5px;margin:0 14px 12px 0}
+tr.new{background:#edf9f5;color:#00584f}span{display:inline-block;padding:4px 8px;border-radius:5px;background:#eef3f6}
+.same{background:#ceefe5;color:#064e43}.different{background:#ffe5cb;color:#784012}
+</style>
+<header>PERCEPTLOOP &nbsp; / &nbsp; 23</header>
+<h1>Object permanence</h1>
+<p id="setup"></p>
+<section><h2>Does the same ID return?</h2>
+<label>Target <select id="target"></select></label>
+<table id="path"></table>
+<p><span class="same">Same ID</span> <span class="different">Changed ID</span> <span>First or unsupported</span></p>
+<p>Each column represents another appearance of the same clip. The number is the majority object ID for that appearance. Compare IDs within each row. A dash means insufficient support. A repeat requires a majority on both appearances.</p></section>
+<section><h2>All annotated targets</h2><table id="quality"></table>
+<p>Coverage requires the right class and box IoU of at least 0.5. Linked outputs must also have an object ID. Dropped frames remain in the denominator. The paced workload repeats one target per class.</p></section>
+<section><h2>Cost of waiting for evidence</h2><table id="retry"></table>
+<p>Waits count measurements. Reused, new and abandoned count tracks. Delay is measured from the first deferred observation to assignment for resolved tracks in the trace. Unresolved tracks have no delay sample.</p></section>
+<section><h2>Independent restart checks</h2><table id="controls"></table>
+<p>Correct and false links are shown over covered positive and negative pairs respectively. A dash means there are no covered pairs. The holdout has no negative controls.</p>
+<details><summary>Pairs with changed coverage or links</summary><table id="changes"></table></details></section>
+<section><h2>Paced delivery and work</h2><table id="latency"></table>
+<p>Times in ms at p95. Application includes tracker and memory updates. Output includes waiting for the next processed frame. All trials use the same event-driven delivery policy and compute targets. Actual detector calls vary.</p></section>
+<script>
+const data=@DATA, runs=data.trials, el=id=>document.getElementById(id);
+const fmt=x=>x==null?'—':typeof x==='number'?Number(x.toFixed(2)).toLocaleString('en-US'):x;
+const rate=(n,d)=>d?(100*n/d).toFixed(1)+'%':'—', pair=(n,d)=>d?n+' / '+d:'—';
+function table(id,headers,rows){
+ const t=el(id);t.replaceChildren();const h=t.createTHead().insertRow();
+ for(const x of headers){const th=document.createElement('th');th.textContent=x;h.append(th)}
+ const body=t.createTBody();for(const row of rows){const tr=body.insertRow();if(row[0].endsWith('deferred'))tr.className='new';
+ for(const x of row){const cell=tr.insertCell();if(x instanceof Node)cell.append(x);else cell.textContent=fmt(x)}}
+}
+el('setup').textContent=runs.length+' isolated '+data.device.toUpperCase()+' runs · '+data.seconds+' s per run · '+data.fps+' fps · DAVIS paced replay';
+const selector=el('target');
+for(const k of Object.keys(runs[0].coverage.appearances))selector.add(new Option(k,k));
+if([...selector.options].some(o=>o.value==='horse'))selector.value='horse';
+function draw(){
+ const label=selector.value;
+ table('path',['Run',...runs[0].coverage.appearances[label].map((_,i)=>'#'+(i+1)),'Same / supported'],
+ runs.map(t=>{const r=t.coverage.repeats[label];const ids=t.coverage.appearances[label];
+ return [t.name,...ids.map((x,i)=>{const chip=document.createElement('span');chip.textContent=fmt(x);
+ if(x!=null&&ids[i-1]!=null)chip.className=x===ids[i-1]?'same':'different';return chip}),pair(r.same,r.supported)]}));
+}
+selector.onchange=draw;draw();
+table('quality',['Run','Targets','Coverage','Timely','Linked','ID changes','Repeat pairs','Supported','Same ID'],
+runs.map(t=>{const c=t.coverage.total,sum=k=>Object.values(t.coverage.repeats).reduce((a,r)=>a+r[k],0);
+return [t.name,c.targets,rate(c.covered,c.targets),rate(c.timely,c.targets),rate(c.linked,c.targets),c.changes,sum('pairs'),sum('supported'),sum('same')]}));
+table('retry',['Run','Waits','Reused','New','Abandoned','Pending','Delay p50 ms','Delay p95 ms'],
+runs.map(t=>{const w=t.waits;return [t.name,w.measurements,w.reused,w.new,w.abandoned,w.pending,w.median_ms,w.p95_ms]}));
+const rows=[],changes=[];
+for(const [split,r] of Object.entries(data.controls)){
+ for(const mode of ['control','deferred']){
+ const m=r[mode];rows.push([split+' · '+mode,pair(m.correct,m.positive_coverage),pair(m.false_merges,m.negative_coverage)])}
+ for(const c of r.changes)changes.push([split,c.reference,c.query,c.positive?'Same':'Different',c.before,c.after]);
+}
+table('controls',['Split and mode','Correct / covered','False / covered'],rows);
+table('changes',['Split','Reference','Query','Object','Control','Deferred'],changes);
+table('latency',['Run','Passes','Stale','Dropped','Collection','Delivery','Application','Output','CPU %'],
+runs.map(t=>[t.name,t.passes,t.stale,t.dropped,t.stages.collection_ms.p95,t.delivery95,t.applied_ms.p95,t.output_ms.p95,t.process_cpu_pct]));
+</script></html>

@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>PerceptLoop · Scene memory</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f6f4;color:#16333a;font:15px/1.5 system-ui;font-variant-numeric:tabular-nums}
+header{background:#102e35;color:white}header>div,main{max-width:1120px;padding:24px 4%;margin:auto}
+nav,.flex{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+nav,b{font-weight:650}nav{color:#c3f6ad}h1{font-size:clamp(28px,4vw,46px);letter-spacing:-.04em;margin:20px 0 0}
+h2{font-size:20px;margin:0}section{border:1px solid #dae4e0;background:white;border-radius:16px;margin-bottom:16px;padding:20px}
+p,small{color:#49646a}select,button{font:inherit;background:white;color:#16333a;padding:7px 12px;border:1px solid #b1c7c0;border-radius:8px;cursor:pointer}
+button:hover,button.active{background:#dff4e8;border-color:#148471}button:disabled{opacity:.4}
+.grid{display:grid;grid-template-columns:1.9fr 1fr;gap:16px}svg{width:100%;margin-top:12px;background-color:#f5f9f8;background-image:radial-gradient(#bed1cb 1px,transparent 1px);background-size:16px 16px;border-radius:10px;display:block}
+input{width:100%;accent-color:#147e73;margin:15px 0}#list button{display:block;width:100%;margin:7px 0;text-align:left}#details{border-top:1px solid #dfe8e4;padding-top:12px;margin-top:12px;overflow-wrap:anywhere}
+#history{max-height:300px;overflow:auto}#history button{width:100%;text-align:left;margin:3px 0}
+#clock{font-size:23px;letter-spacing:-.03em}#context{overflow-wrap:anywhere}#map g{cursor:pointer}
+@media(max-width:700px){.grid{grid-template-columns:1fr}section{padding:14px}main{padding:14px}}
+</style>
+<header><div><nav><span>◉ ◉　PerceptLoop</span><span>LOCAL SNAPSHOT　/　10</span></nav><h1>Scene memory</h1><div id="meta"></div></div></header>
+<main><section><div class="flex"><b id="clock"></b><div><button id="prev">← Earlier</button> <button id="next">Later →</button></div></div>
+<input type="range" min="0" id="slider" aria-label="Retained update">
+<small id="context"></small></section>
+<div class="grid"><section><div class="flex"><h2>Measured positions</h2><small>Original image pixels</small></div>
+<svg id="map" role="img" aria-label="Measured boxes in image coordinates"></svg>
+<p id="note"></p><small>The plot fits retained boxes. An empty region gives no evidence of absence. Lines connect objects measured together.</small></section>
+<section><h2>Objects in this update</h2><div id="list"></div><div id="details"></div></section></div>
+<section><div class="flex"><h2>Event history</h2><label>Object　<select id="filter"><option value="">All objects</option></select></label></div>
+<p>Choose an event to inspect its source frame. Missing means repeated detector misses. Return matches are tentative.</p><div id="history"></div></section>
+<p>This export contains local metadata. It stays unchanged when the database expires or an object is forgotten.</p></main>
+<script>
+const frames=__SCENES__.reverse(),by=id=>document.getElementById(id);
+const events=frames.flatMap((f,i)=>[...f.nodes,...f.events].map(e=>({...e,index:i}))).sort((a,b)=>b.seq-a.seq);
+const name=e=>e.label+" #"+e.object_id, labels=new Map(events.map(e=>[e.object_id,name(e)]));
+const kind=e=>({long_return:"possible long return",reappeared:"possible return",track_lost:"track lost",missing:"missing",seen:"seen"}[e.kind]||e.kind);
+const button=(text,action,active=false)=>{const b=document.createElement("button");b.textContent=text;b.onclick=action;b.classList.toggle("active",active);return b};
+by("meta").textContent=labels.size+" objects · "+frames.length+" retained updates · "+events.length+" events";
+for(const [id,n] of labels)by("filter").add(new Option(n,id));
+const svg=by("map"),slider=by("slider");
+function draw(tag,attrs,parent=svg){
+const node=document.createElementNS("http://www.w3.org/2000/svg",tag);
+for(const [k,v] of Object.entries(attrs))node.setAttribute(k,v);parent.append(node);return node}
+function historyList(){
+const h=by("history");h.replaceChildren();
+for(const e of events)if(!by("filter").value||Number(by("filter").value)===e.object_id)
+h.append(button(e.session.slice(0,6)+" · "+e.source_s.toFixed(2)+" s　"+name(e)+"　·　"+kind(e),()=>{show(e.index,e.object_id);by("clock").scrollIntoView({block:"center"})}))}
+function show(index,chosen){
+const f=frames[index];slider.value=index;
+by("prev").disabled=index===0;by("next").disabled=index===frames.length-1;
+by("clock").textContent=f.source_s.toFixed(3)+" s　·　"+(index+1)+" / "+frames.length;
+by("context").textContent="Session "+f.session+" · Processed "+new Date(f.at_utc*1000).toISOString();
+const all=[...f.nodes,...f.events],selected=all.find(e=>e.object_id===chosen)||all.find(e=>e.selected)||all[0];
+const list=by("list"),details=by("details");list.replaceChildren();details.replaceChildren();svg.replaceChildren();
+const same=frames.filter(g=>g.session===f.session).flatMap(g=>g.nodes);
+let w=100,h=75;for(const e of same){w=Math.max(w,e.box[2]);h=Math.max(h,e.box[3])}
+const unit=Math.max(w/670,h/480),pad=unit*35;
+svg.setAttribute("viewBox",[-pad,-pad,w+pad*2,h+pad*2].join(" "));
+const center=e=>[(e.box[0]+e.box[2])/2,(e.box[1]+e.box[3])/2];
+if(selected.box)for(const e of f.nodes)if(e!==selected){
+const [x1,y1]=center(selected),[x2,y2]=center(e);
+draw("line",{x1,y1,x2,y2,stroke:"#809b94","stroke-dasharray":5*unit,"stroke-width":1.5*unit})}
+for(const e of all){
+const active=e===selected,click=()=>show(index,e.object_id);
+list.append(button(name(e)+" · "+kind(e),click,active));
+if(!e.box)continue;
+const [x,y,r,b]=e.box,g=draw("g",{}),c=active?"#006a60":"#436586";
+draw("rect",{x,y,width:r-x,height:b-y,rx:4*unit,fill:c,"fill-opacity":active?.22:.08,stroke:c,"stroke-width":unit*(active?3:1.8)},g);
+draw("text",{x,y:y-6*unit,fill:c,"font-size":15*unit,"font-weight":650},g).textContent=name(e);
+g.onclick=click}
+by("note").textContent=f.nodes.length?f.edges.length+" measured pairs"+(f.edges_limited?" · limited to 32 objects":""):"No measured boxes in this update.";
+const line=t=>{const p=document.createElement("p");p.textContent=t;details.append(p)};
+line(name(selected)+" · "+kind(selected));
+if(selected.box)line("Box ["+selected.box.join(", ")+"] · "+(100*selected.confidence).toFixed(1)+"% detector confidence");
+if(selected.similarity!=null)line("Appearance similarity "+selected.similarity.toFixed(3));
+for(const a of f.edges)if(a.subject===selected.object_id||a.target===selected.object_id)
+line(labels.get(a.subject)+" "+a.relations.join(" and ")+" "+labels.get(a.target));
+}
+if(frames.length){slider.max=frames.length-1;slider.oninput=()=>show(+slider.value);
+by("prev").onclick=()=>show(+slider.value-1);by("next").onclick=()=>show(+slider.value+1);
+by("filter").onchange=historyList;historyList();show(frames.length-1)}
+else document.querySelector("main").textContent="No retained updates match this query.";
+</script></html>

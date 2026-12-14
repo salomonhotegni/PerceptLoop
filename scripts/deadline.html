@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PerceptLoop · Deadline study</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1180px;padding:3% 4%;background:#eef3f6;color:#15304a;font:16px/1.5 system-ui}
+header{font-weight:bold;letter-spacing:.13em;color:#00695e}h1{font-size:clamp(28px,5vw,47px);letter-spacing:-.04em;margin:8px 0}
+section{margin:18px 0;padding:20px;background:white;border:1px solid #d5e0e5;border-radius:14px;overflow:auto}
+h2{font-size:21px;margin:0 0 12px}p{color:#435f72;margin:8px 0}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;white-space:nowrap;font-size:14px}
+th,td{text-align:right;border-bottom:1px solid #dee7eb;padding:11px 8px}th:first-child,td:first-child{text-align:left;font-weight:bold}
+select{font:inherit;padding:5px;border-radius:5px;margin:0 14px 12px 0}label{display:inline-block}
+tr.aware{background:#edf9f5;color:#00584f}#plot{min-width:540px}svg{display:block;width:100%;font-size:13px}
+b{color:#00695e}.legend{display:flex;flex-wrap:wrap;gap:14px;font-weight:600}small{color:#476381}
+</style>
+<header>PERCEPTLOOP &nbsp; / &nbsp; 21</header>
+<h1>Deadline-aware inference</h1>
+<p id="setup"></p>
+<section id="latency" hidden><h2>From submitted frame to corrected output</h2>
+<table id="intervals"></table>
+<p>Times in ms at p95. Collection is the wait after detector execution. Delivery, application and the first corrected output all start at frame readiness. Application includes tracking and memory. Stale results never reach application. A final drain has no output frame.</p></section>
+<section><h2>Detector delivery over time</h2>
+<label>Metric <select id="metric">
+<option value="delivery95">Delivery p95 · ms</option><option value="age95">Frame age p95 · ms</option>
+<option value="memory95">Memory update p95 · ms</option><option value="stale">Stale results</option>
+<option value="dropped">Dropped frames</option><option value="rss">Median RSS · MiB</option></select></label>
+<div id="legend" class="legend"></div><div id="plot"></div>
+<small>Ten-second source windows with a shorter final window when needed. Hover or focus a point to inspect it. The dashed line marks the delivery deadline.</small>
+<p id="detail" aria-live="polite"></p></section>
+<section><h2>Responsiveness and detector work</h2>
+<table id="work"></table>
+<p>Detector passes include executed crops. A veto cancels a requested crop after the primary pass. <span id="policy">The baseline uses a preflight check before choosing a crop.</span> Both modes use the same configured compute budget. Actual work varies.</p></section>
+<section id="cost" hidden><h2>Processing cost</h2>
+<table id="activity"></table>
+<p>CPU use of 100% corresponds to one logical core. Wakeups count successful event waits, including frame notifications. Polling uses the frame queue directly. Between-frame collections include stale results.</p></section>
+<section id="startup"><h2>First measurement after warmup</h2>
+<table id="first"></table>
+<p>Warmup ends before capture starts. The baseline uses the main thread. The deadline-aware mode warms the model on the inference thread. Later statistics exclude only the first measurement.</p></section>
+<section><h2>Timing breakdown</h2>
+<label>Percentile <select id="percentile"><option>p95</option><option>p50</option><option>p99</option></select></label>
+<table id="timing"></table>
+<p>All times in ms. Dispatch starts at frame readiness. Collection covers the wait after detection. Crop times include only executed crops. Percentiles are measured independently and cannot be summed. Memory association follows delivery.</p></section>
+<section id="simulation"><h2>Would the gate cancel a timely crop?</h2>
+<table id="gate"></table>
+<p>Each baseline request is scored using only prior measured costs and its primary completion time. The columns count actual baseline outcomes. The replay keeps the original schedule and history. Canceling a stale request does not guarantee its primary measurement would have arrived on time.</p></section>
+<section><h2>Annotated target coverage</h2><label>Target <select id="label"><option value="">All classes</option></select></label>
+<table id="coverage"></table>
+<p>Coverage requires the correct class and box IoU of at least 0.5. Timely outputs also meet one frame interval. Dropped frames remain in the denominator. ID changes are counted between linked matches within a clip.</p>
+<p>Repeated clips use one target per class. A supported pair has a majority object ID on both appearances with at least three votes each. Same ID counts repeated appearances with identical majority IDs. There are no same-class negative controls here.</p></section>
+<script>
+const data=@DATA, trials=data.trials, el=id=>document.getElementById(id);
+const fmt=x=>x==null?'—':typeof x==='number'?Number(x.toFixed(2)).toLocaleString('en-US'):x;
+const pct=(n,d)=>d?(100*n/d).toFixed(1)+'%':'—';
+const colors=['#325b9f','#007661','#28a381','#7394ce'];
+function table(id,cols,fn,rows=trials){
+ const t=el(id);t.replaceChildren();const h=t.createTHead().insertRow();
+ for(const c of cols){const th=document.createElement('th');th.textContent=c;h.append(th)}
+ const body=t.createTBody();for(const t of rows){const tr=body.insertRow();if(t.name.endsWith('aware')||t.name.endsWith('event'))tr.className='aware';
+ for(const x of [t.name,...fn(t)])tr.insertCell().textContent=fmt(x)}
+}
+el('setup').textContent=trials.length+' isolated '+data.device.toUpperCase()+' runs · '+data.seconds+' s per run · '+data.fps+' fps · '+data.deadline+' ms deadline · DAVIS paced replay';
+table('work',['Run','Inferred','Crops','Vetoes','Passes','Detector s','Stale','Accepted','Dropped','Age p95 ms'],
+ t=>[t.inferred,t.crops,t.vetoes,t.passes,t.detector_ms/1000,t.stale,t.accepted,t.dropped,t.age95]);
+if(data.event){
+ document.title='PerceptLoop · Event-driven delivery';
+ document.querySelector('header').textContent='PERCEPTLOOP   /   22';
+ document.querySelector('h1').textContent='Event-driven delivery';
+ el('policy').textContent='Both modes use worker warmup and the same deadline policy.';
+ el('startup').hidden=el('simulation').hidden=true;
+ el('latency').hidden=el('cost').hidden=false;
+ const menu=el('metric');
+ for(const [key,text] of [['output_ms','First corrected output'],['applied_ms','Application'],['collection_ms','Collection']]){
+  menu.prepend(new Option(text+' p95 · ms',key));
+ }
+ menu.value='collection_ms';
+ table('intervals',['Run','Collection','Delivery','Application','First output','Outputs'],
+ t=>[t.stages.collection_ms.p95,t.delivery95,t.applied_ms.p95,t.output_ms.p95,t.output_ms.n]);
+ table('activity',['Run','Process CPU %','Peak RSS MiB','Between frames','Share','Event wakeups/s'],
+ t=>[t.process_cpu_pct,t.peak_rss,t.between,pct(t.between,t.inferred),t.name.endsWith('event')?t.wakeups/t.seconds:null]);
+}
+table('gate',['Baseline' ,'Cancel · stale','Cancel · timely','Keep · stale','Keep · timely'],
+ t=>[t.gate.veto_stale,t.gate.veto_timely,t.gate.keep_stale,t.gate.keep_timely],trials.filter(t=>t.gate));
+table('first',['Run','Primary ms','Crop ms','Delivery ms','Status','Later p95 ms','Later stale'],
+ t=>[t.first.primary_ms,t.first.crop_ms,t.first.delivery_ms,t.first.stale?'Stale':'Accepted',t.subsequent95,t.subsequent_stale]);
+function timing(){
+ const p=el('percentile').value;
+ table('timing',['Run','Dispatch','Primary','Crop','Collection','Delivery'],t=>Object.values(t.stages).map(x=>x[p]));
+}
+function coverage(){
+ const k=el('label').value;
+ table('coverage',['Run','Targets','Coverage','Timely','Linked','ID changes','Repeat pairs','Supported','Same ID'],t=>{
+ const c=k?t.coverage.labels[k]:t.coverage.total, pairs=k?[t.coverage.repeats[k]]:Object.values(t.coverage.repeats);
+ const sum=key=>pairs.reduce((a,r)=>a+r[key],0);
+ return [c.targets,pct(c.covered,c.targets),pct(c.timely,c.targets),c.linked,c.changes,sum('pairs'),sum('supported'),sum('same')];});
+}
+for(const k of Object.keys(trials[0].coverage.labels))el('label').add(new Option(k,k));
+trials.forEach((t,i)=>{const a=document.createElement('span');a.textContent='● '+t.name;a.style.color=colors[i%4];el('legend').append(a)});
+function draw(){
+ const key=el('metric').value,deadline=key==='delivery95'?data.deadline:0,
+ max=Math.max(1,deadline,...trials.flatMap(t=>t.windows.map(w=>w[key]||0)))*1.12;
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+ svg.setAttribute('viewBox','0 0 960 246');el('plot').replaceChildren(svg);
+ function add(tag,attrs,text){const n=document.createElementNS(svg.namespaceURI,tag);
+ for(const [a,b] of Object.entries(attrs))n.setAttribute(a,b);if(text!=null)n.textContent=text;svg.append(n);return n}
+ const x=s=>76+854*s/data.seconds,y=v=>210-190*v/max;
+ for(let i=0;i<5;i++){const val=max*i/4;add('path',{d:'M76 '+y(val)+'h854',stroke:'#d5e0e5'});add('text',{x:67,y:y(val)+4,'text-anchor':'end',fill:'#435f72'},fmt(val))}
+ if(deadline)add('path',{d:'M76 '+y(deadline)+'h854',stroke:'#c44a24','stroke-dasharray':'5 5'});
+ trials[0].windows.forEach((w,i)=>{if(i%Math.ceil(trials[0].windows.length/10)===0)add('text',{x:x(w.seconds),y:232,'text-anchor':'middle',fill:'#435f72'},w.seconds+'s')});
+ el('detail').textContent='';
+ trials.forEach((t,i)=>{const color=colors[i%4];let path='',move=true;
+ for(const w of t.windows){if(w[key]==null){move=true;continue}
+ path+=(move?'M':'L')+x(w.seconds)+' '+y(w[key]);move=false}
+ add('path',{d:path,stroke:color,fill:'none','stroke-width':2,'pointer-events':'none'});
+ for(const w of t.windows){if(w[key]==null)continue;
+ const text=t.name+' · Window ending at '+w.seconds+' s · '+el('metric').selectedOptions[0].text+' = '+fmt(w[key]);
+ const dot=add('circle',{cx:x(w.seconds),cy:y(w[key]),r:4,fill:color,tabindex:0,'aria-label':text});
+ dot.onfocus=dot.onmouseenter=()=>el('detail').textContent=text;}});
+}
+el('percentile').onchange=timing;el('metric').onchange=draw;el('label').onchange=coverage;timing();draw();coverage();
+</script></html>

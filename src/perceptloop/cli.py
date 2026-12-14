@@ -1,0 +1,312 @@
+import argparse
+import json
+import logging
+import sqlite3
+from contextlib import closing
+from dataclasses import asdict
+from importlib.metadata import version
+from pathlib import Path
+
+import cv2
+import yaml
+
+from .core import POLICIES, PROFILES, settings
+from .episodes import Episodes
+from .inference import MockDetector, SSDLite, doctor
+from .pipeline import run
+from .scene import KINDS, export, query
+
+
+def main() -> int:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    parser = argparse.ArgumentParser(prog="perceptloop")
+    parser.add_argument(
+        "--version", action="version", version=f"PerceptLoop {version('perceptloop')}"
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("doctor")
+    scene = commands.add_parser(
+        "scene", help="Query retained object observations and spatial relationships"
+    )
+    scene.add_argument("--db", type=Path, required=True)
+    scene.add_argument("--label")
+    scene.add_argument("--id", type=int)
+    scene.add_argument("--kind", choices=KINDS)
+    scene.add_argument("--session")
+    scene.add_argument(
+        "--at",
+        type=float,
+        help="Last matching update at or before this source second, requires --session",
+    )
+    scene.add_argument("--limit", type=int, default=1, help="Maximum number of matching updates")
+    scene.add_argument("--question", help="Where was my backpack last seen?")
+    scene.add_argument("--html", type=Path, help="Write a standalone local snapshot to a new file")
+    recall = commands.add_parser("recall")
+    recall.add_argument("--db", type=Path, required=True)
+    recall.add_argument("--label")
+    recall.add_argument("--id", type=int)
+    recall.add_argument("--history", action="store_true")
+    recall.add_argument("--limit", type=int, default=20)
+    forget = commands.add_parser("forget")
+    forget.add_argument("--db", type=Path, required=True)
+    forget.add_argument("--id", type=int, required=True)
+    for command in ("run", "benchmark"):
+        p = commands.add_parser(command)
+        p.add_argument("--source", required=True, help="webcam or local file")
+        p.add_argument("--camera", type=int, default=0)
+        p.add_argument("--profile", choices=PROFILES, default="local_4gb")
+        p.add_argument("--config", type=Path)
+        p.add_argument("--device", choices=("cpu", "cuda", "auto"))
+        p.add_argument("--precision", choices=("fp32", "fp16"))
+        p.add_argument("--backend", choices=("ssdlite", "mock"), default="ssdlite")
+        for key in ("size", "width", "height", "buffer"):
+            p.add_argument("--" + key, type=int)
+        p.add_argument("--confidence", type=float)
+        p.add_argument(
+            "--tracking",
+            action="store_true",
+            default=None,
+            help="enable tracking for full inference (automatic for sparse policies and --db)",
+        )
+        p.add_argument("--value-model", help="Trained JSON predictor for --policy learned")
+        p.add_argument("--policy", choices=POLICIES)
+        p.add_argument(
+            "--flow",
+            action=argparse.BooleanOptionalAction,
+            default=None,
+            help="Use sparse optical flow for motion-compensated tracking",
+        )
+        p.add_argument(
+            "--async-inference",
+            action=argparse.BooleanOptionalAction,
+            default=None,
+            help="Track while a single detector call runs on live or paced video",
+        )
+        p.add_argument(
+            "--event-driven",
+            action=argparse.BooleanOptionalAction,
+            default=None,
+            help="Collect asynchronous measurements between frames on the processing thread",
+        )
+        p.add_argument(
+            "--deadline-aware",
+            action=argparse.BooleanOptionalAction,
+            default=None,
+            help="Predict delivery and recheck optional crops against the async resource deadline",
+        )
+        p.add_argument(
+            "--deadline-ms",
+            type=int,
+            help="Maximum age of an asynchronous measurement (default 250)",
+        )
+        p.add_argument(
+            "--budget-hz", type=float, help="target maximum detector calls per source second"
+        )
+        p.add_argument(
+            "--compute-ms", type=int, help="target detector milliseconds per source second"
+        )
+        p.add_argument("--min-free-mib", type=int)
+        p.add_argument(
+            "--uncertainty", type=float, help="position sigma divided by shorter box side"
+        )
+        p.add_argument(
+            "--crop-model", help="Rank selective crop positions using a local JSON model"
+        )
+        p.add_argument(
+            "--selective-recovery",
+            action=argparse.BooleanOptionalAction,
+            default=None,
+            help="Budget extra crops using memory, track confidence and local motion",
+        )
+        p.add_argument(
+            "--recovery",
+            action=argparse.BooleanOptionalAction,
+            default=None,
+            help="Supplement full detections with one square center crop",
+        )
+        p.add_argument("--roi", action=argparse.BooleanOptionalAction, default=None)
+        p.add_argument(
+            "--match-calibration", help="Color confidence counts JSON for return proposals"
+        )
+        p.add_argument(
+            "--min-match-confidence",
+            type=float,
+            help="Abstain below this confidence (default 0.80)",
+        )
+        p.add_argument("--appearance", choices=("color", "hybrid", "adaptive"))
+        p.add_argument(
+            "--embedding-budget", type=int, help="Adaptive pools per detection frame (0-8)"
+        )
+        p.add_argument(
+            "--ablate", choices=("none", "memory", "motion", "uncertainty", "local", "pressure")
+        )
+        p.add_argument("--db", type=Path, help="opt in to SQLite memory for one scene")
+        p.add_argument(
+            "--gallery-size",
+            type=int,
+            help="Appearance prototypes per object (0 disables, maximum 8)",
+        )
+        p.add_argument(
+            "--gallery-threshold", type=float, help="Long-gap gallery score cutoff (0.8 to 1)"
+        )
+        p.add_argument(
+            "--defer-identity",
+            action=argparse.BooleanOptionalAction,
+            default=None,
+            help="Retry uncertain long-gap identities before allocating a new object",
+        )
+        p.add_argument(
+            "--fast-retrieval",
+            action=argparse.BooleanOptionalAction,
+            default=None,
+            help="Cache and batch robust long-gap history searches on CPU",
+        )
+        p.add_argument(
+            "--robust-memory",
+            action=argparse.BooleanOptionalAction,
+            default=None,
+            help="Retain corroborating high-confidence views for long returns",
+        )
+        p.add_argument(
+            "--long-reid-hours",
+            type=int,
+            help="Opt in to stricter object matching beyond the short window",
+        )
+        p.add_argument("--interval", type=int)
+        p.add_argument("--refresh-ms", type=int)
+        p.add_argument("--motion-threshold", type=float)
+        p.add_argument("--trace", type=Path, help="new JSONL file for frame decisions and tracks")
+        p.add_argument(
+            "--warmup", type=int, default=0, help="unmeasured detector calls on black frames"
+        )
+        p.add_argument(
+            "--limit", type=int, default=0, help="maximum processed frames (0 unlimited)"
+        )
+        if command == "run":
+            p.add_argument("--headless", action="store_true")
+        else:
+            p.add_argument("--paced", action="store_true")
+    args = parser.parse_args()
+    if args.command == "doctor":
+        print(json.dumps(doctor(), indent=2))
+        return 0
+    try:
+        if args.command == "scene":
+            with closing(Episodes(args.db, readonly=True)) as store:
+                snapshots = query(
+                    store,
+                    label=args.label,
+                    object_id=args.id,
+                    session=args.session,
+                    at=args.at,
+                    kind=args.kind,
+                    limit=args.limit,
+                    question=args.question,
+                )
+            if args.html:
+                export(snapshots, args.html)
+                print(json.dumps(dict(output=str(args.html), updates=len(snapshots))))
+            else:
+                print(json.dumps(snapshots, indent=2))
+            return 0
+        if args.command in ("recall", "forget"):
+            with closing(Episodes(args.db, readonly=args.command == "recall")) as store:
+                if args.command == "forget":
+                    print(json.dumps({"deleted": store.forget(args.id)}))
+                else:
+                    print(
+                        json.dumps(
+                            store.recent(
+                                args.limit,
+                                label=args.label,
+                                object_id=args.id,
+                                history=args.history,
+                            ),
+                            indent=2,
+                        )
+                    )
+            return 0
+        if args.limit < 0 or args.camera < 0:
+            raise ValueError("limit and camera must be nonnegative")
+        cfg = settings(
+            args.profile,
+            args.config,
+            **{
+                k: getattr(args, k)
+                for k in (
+                    "size",
+                    "width",
+                    "height",
+                    "buffer",
+                    "confidence",
+                    "device",
+                    "precision",
+                    "tracking",
+                    "long_reid_hours",
+                    "robust_memory",
+                    "fast_retrieval",
+                    "defer_identity",
+                    "gallery_size",
+                    "gallery_threshold",
+                    "flow",
+                    "async_inference",
+                    "deadline_ms",
+                    "deadline_aware",
+                    "event_driven",
+                    "policy",
+                    "value_model",
+                    "interval",
+                    "refresh_ms",
+                    "motion_threshold",
+                    "budget_hz",
+                    "compute_ms",
+                    "min_free_mib",
+                    "uncertainty",
+                    "roi",
+                    "recovery",
+                    "selective_recovery",
+                    "crop_model",
+                    "appearance",
+                    "embedding_budget",
+                    "match_calibration",
+                    "min_match_confidence",
+                    "ablate",
+                )
+            },
+        )
+        if args.source != "webcam" and not Path(args.source).is_file():
+            raise ValueError(f"Missing video: {args.source}")
+        benchmark = args.command == "benchmark"
+        detector = MockDetector() if args.backend == "mock" else SSDLite(cfg)
+        result = run(
+            args.source,
+            cfg,
+            detector,
+            offline=benchmark and not args.paced,
+            headless=benchmark or args.headless,
+            limit=args.limit,
+            camera=args.camera,
+            trace=args.trace,
+            db=args.db,
+            warmup=args.warmup,
+        )
+        result.update(
+            config=asdict(cfg), backend=args.backend, profile=args.profile, limit=args.limit
+        )
+        if benchmark:
+            result["environment"] = doctor()
+        print(json.dumps(result, indent=2))
+        return 0
+    except KeyboardInterrupt:
+        return 130
+    except (
+        ValueError,
+        RuntimeError,
+        OSError,
+        ImportError,
+        cv2.error,
+        yaml.YAMLError,
+        sqlite3.Error,
+    ) as exc:
+        logging.error("%s", exc)
+        return 1

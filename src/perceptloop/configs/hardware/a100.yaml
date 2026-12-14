@@ -1,0 +1,7 @@
+device: cuda
+precision: fp16
+width: 1280
+height: 720
+size: 320
+confidence: 0.4
+buffer: 4

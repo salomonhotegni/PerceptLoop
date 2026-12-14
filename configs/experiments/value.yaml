@@ -1,0 +1,28 @@
+seed: 63
+fps: 24
+warmup: 5
+bootstrap: 10000
+budgets: [3, 6, 8]
+train:
+  bear: bear
+  bus: bus
+  car-turn: car
+  dog-agility: dog
+  elephant: elephant
+  boat: boat
+  drift-turn: car
+  mallard-water: bird
+  horsejump-low: horse
+  train: train
+val:
+  bike-packing: bicycle
+  horsejump-high: horse
+  mbike-trick: motorcycle
+  motocross-jump: motorcycle
+  scooter-black: motorcycle
+  dogs-jump: dog
+ids:
+  mbike-trick: [2]
+  motocross-jump: [2]
+  scooter-black: [2]
+  dogs-jump: [1, 2]

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PerceptLoop · Object embedding study</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#153039;background:#f1f5f3;font:15px/1.5 system-ui;font-variant-numeric:tabular-nums}
+header{background:#102e35;color:white}header>div,main{max-width:1130px;padding:26px 4%;margin:auto}
+nav,.flex{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+nav{font-weight:650;color:#c3f6ad}h1{font-size:clamp(28px,4vw,48px);letter-spacing:-.04em;margin:28px 0 0}
+h2{font-size:21px;margin:0}section{background:white;border:1px solid #dae4e0;border-radius:16px;margin-bottom:18px;padding:20px}
+p{color:#49646a}select,button{font:inherit;background:white;padding:8px;border:1px solid #b1c7c0;border-radius:8px;cursor:pointer}
+button:hover,button[aria-pressed=true]{color:white;background:#12675d}button{padding:5px 10px}
+.scroll{overflow:auto}table{border-collapse:collapse;width:100%;text-align:right;white-space:nowrap}th,td{padding:9px 7px;border-bottom:1px solid #e6eeea}th{font-size:13px}th:first-child,td:first-child{text-align:left}
+.good{color:#066554;background:#e6f6ed}.bad{color:#a63f1b;background:#ffefe8}.dim{color:#68777c}
+#msg{padding:13px;background:#edf5f2;border-radius:10px;font-weight:600}
+.bar{display:flex;height:17px;border-radius:5px;overflow:hidden;background:#d9e3e3;margin-top:12px}.bar span{display:block}
+#legend{display:flex;flex-wrap:wrap;gap:16px;margin:10px 0 18px;font-size:14px}
+#legend b{border-left:6px solid;padding-left:7px}
+</style>
+<header><div><nav><span>◉ ◉　PerceptLoop</span><span>RESEARCH　/　12</span></nav>
+<h1>Which objects can we recognize again?</h1>16 evaluation clips · 14 same-class distractor pairs · 8 separate calibration clips</div></header>
+<main><section><div class="flex"><h2>Descriptor comparison</h2>
+<label>Input　<select id="test"><option value="detected">Confirmed detections</option><option value="query">Annotated boxes</option><option value="dark">Reduced brightness</option><option value="scale">Smaller target</option><option value="perspective">Perspective warp</option></select></label></div>
+<p id="msg"></p>
+<div class="scroll"><table><thead><tr><th>Choose a descriptor</th><th>Cutoff</th><th>Correct / eligible</th><th>False links / eligible</th><th>Missing returns</th><th>ROC AUC</th></tr></thead><tbody id="main"></tbody></table></div>
+<p>Cutoffs use the annotated calibration pairs. AUC measures ranking across available positive and negative pairs independently of the cutoff. Scores are cosine similarities.</p></section>
+<section><div class="flex"><h2 id="heading"></h2><label>Show　<select id="filter"><option value="all">All pairs</option><option value="returns">Returns</option><option value="negatives">Distractors</option><option value="errors">Errors and missing inputs</option></select></label></div>
+<div id="bar" class="bar"></div><div id="legend"></div>
+<div class="scroll"><table><thead><tr><th>Reference → query</th><th>Pair</th><th>Similarity</th><th>Outcome</th></tr></thead><tbody id="pairs"></tbody></table></div>
+<p id="count"></p></section>
+<section><h2>Local extraction cost</h2><p>One model at a time, batch one. The SSDLite measurement includes full-frame detection and pooling. The two crop models run separately after localization.</p>
+<div class="scroll"><table><thead><tr><th>Extractor</th><th>Dimensions</th><th>Calls</th><th>Median</th><th>p95</th><th>Peak allocated</th></tr></thead><tbody id="cost"></tbody></table></div>
+<p>Timings include preprocessing and CPU readback. GPU allocation excludes driver reservations. The hybrid descriptor combines color and SSDLite features and has no separate timing run.</p></section>
+<p>Offline pair matching on DAVIS frames. This does not measure live tracking, gallery decisions or actual hour-long returns.</p></main>
+<script>
+const data=__DATA__,el=id=>document.getElementById(id);
+const names={color:"Color histogram",ssdlite:"SSDLite",hybrid:"Color + SSDLite",mobile:"MobileNetV3 Small",shuffle:"ShuffleNetV2 0.5×"};
+const info={detected:"First and last qualifying observations across separate windows. Detector misses and unconfirmed tracks leave pairs unavailable.",query:"Annotated boxes in two natural video windows isolate appearance matching from detector errors.",dark:"Synthetic control. Full-frame intensity reduced to 55% on the reference image.",scale:"Synthetic control. The target is resized to 55% in each dimension and the box follows it.",perspective:"Synthetic control. One edge of the target is compressed to 68% height. This is a planar warp."};
+let mode="shuffle";
+function row(id,values){const tr=el(id).insertRow();for(const v of values)tr.insertCell().textContent=v;return tr}
+function render(){
+const test=el("test").value,f=el("filter").value;
+el("main").replaceChildren();el("msg").textContent=info[test];
+for(const [k,name] of Object.entries(names)){
+const v=data.results[k][test],r=row("main",["",data.thresholds[k].toFixed(2),v.correct+" / "+v.covered_positive,v.false_merges+" / "+v.covered_negative,v.positives-v.covered_positive,v.auc?.toFixed(3)??"—"]);
+const b=document.createElement("button");b.textContent=name;b.setAttribute("aria-pressed",k===mode);b.onclick=()=>{mode=k;render();el("main").querySelector('[aria-pressed=true]').focus({preventScroll:true})};r.cells[0].append(b)}
+const trial=data.results[mode][test];
+el("heading").textContent=names[mode]+" · Return outcomes";
+el("pairs").replaceChildren();
+const stats={};
+for(const t of trial.trials){
+const missing=t.score==null,match=!missing&&t.score>=data.thresholds[mode],ok=!missing&&match===t.positive;
+let outcome=missing?"No input":t.positive?(match?"Recovered":"Below cutoff"):(match?"False link":"Rejected");
+if(missing&&test==="detected"){
+const flags=[data.coverage[t.a].reference,data.coverage[t.b].query];
+outcome=flags.includes("absent")?"Target absent":flags.includes("missed")?"Detector miss":flags.includes("unconfirmed")?"Unconfirmed":"No descriptor"}
+if(t.positive)stats[outcome]=(stats[outcome]||0)+1;
+if((f==="returns"&&!t.positive)||(f==="negatives"&&t.positive)||(f==="errors"&&ok))continue;
+const tr=row("pairs",[t.a+" → "+t.b,t.positive?"Return":"Distractor",t.score?.toFixed(3)??"—",outcome]);
+tr.cells[3].className=missing?"dim":ok?"good":"bad"}
+el("count").textContent=el("pairs").rows.length+" pairs shown. The bar summarizes all returns.";
+el("bar").replaceChildren();el("legend").replaceChildren();
+for(const [label,color] of Object.entries({"Recovered":"#09776c","Below cutoff":"#cb5b22","Detector miss":"#557991","Unconfirmed":"#aa8bc3","Target absent":"#a1aca9","No input":"#a1aca9","No descriptor":"#a1aca9"})){
+if(!stats[label])continue;
+const b=document.createElement("span");b.style.width=100*stats[label]/trial.positives+"%";b.style.background=color;el("bar").append(b);
+const l=document.createElement("b");l.textContent=stats[label]+" "+label;l.style.borderColor=color;el("legend").append(l)}
+}
+for(const [k,n] of Object.entries({color:64,ssdlite:672,mobile:576,shuffle:1024})){
+const v=data.profiles[k];row("cost",[names[k],n,v.count,v.median_ms.toFixed(2)+" ms",v.p95_ms.toFixed(2)+" ms",v.peak_mib==null?"CPU":v.peak_mib.toFixed(2)+" MiB"])}
+el("test").onchange=el("filter").onchange=render;render()
+</script></html>
