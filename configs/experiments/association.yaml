@@ -1,0 +1,7 @@
+# Historical DAVIS scenes kept separate from the association development and acceptance panels.
+targets:
+  cows: [cow, [1]]
+  dog-gooses: [dog, [1]]
+  rallye: [car, [1]]
+  horsejump-high: [horse, [1]]
+  motocross-bumps: [motorcycle, [2]]

@@ -177,6 +177,31 @@ def test_paced_identity_gate_uses_switch_rate_in_each_pair(monkeypatch):
     )["advance"]
 
 
+@pytest.mark.parametrize(
+    ("target", "error"),
+    [
+        ("cows: [cow, [1]]", None),
+        ("dogs-scale: [dog, [1]]", "frozen"),
+        ("cat-girl: [cat, [2]]", "separate clips"),
+        ("../bear: [bear, [1]]", "Invalid development target"),
+    ],
+)
+def test_additional_association_panel_keeps_evaluation_clips_reserved(
+    tmp_path, monkeypatch, target, error
+):
+    monkeypatch.syspath_prepend("scripts")
+    from association_study import development_targets
+
+    panel = tmp_path / "panel.yaml"
+    panel.write_text(f"targets:\n  {target}\n")
+    spec = {"train": {"bear": "bear"}, "fps": 24}
+    if error:
+        with pytest.raises(ValueError, match=error):
+            development_targets(spec, True, panel)
+    else:
+        assert development_targets(spec, True, panel) == {"cows": ["cow", [1]]}
+
+
 def test_motion_and_forced_refresh():
     scheduler = Scheduler(settings("cpu", policy="motion"))
     image = np.zeros((54, 96, 3), np.uint8)

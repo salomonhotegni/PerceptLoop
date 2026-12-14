@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import re
 import sys
 from contextlib import closing
 from pathlib import Path
@@ -13,7 +14,7 @@ import cv2
 import numpy as np
 import yaml
 from detector_pilot import CHECKPOINTS, Candidate
-from independent import TARGETS
+from independent import BOX_ONLY, TARGETS
 from realtime import replay, save
 from study import sha, write
 
@@ -79,20 +80,52 @@ def observations(images, model, raw, labels=None):
     return count
 
 
-def capture(root, data, name, stress):
+def development_targets(spec, stress, panel=None):
+    targets = (
+        STRESS_TARGETS if stress else {clip: (label, (1,)) for clip, label in spec["train"].items()}
+    )
+    if panel is not None:
+        document = yaml.safe_load(panel.read_text())
+        targets = document.get("targets") if isinstance(document, dict) else None
+        if not isinstance(targets, dict) or not targets:
+            raise ValueError("An additional development panel requires a target map")
+        prior_development = STRESS_TARGETS.keys() | spec["train"].keys()
+        if targets.keys() & prior_development:
+            raise ValueError("An additional development panel must use separate clips")
+        for clip, item in targets.items():
+            if (
+                not isinstance(clip, str)
+                or not re.fullmatch(r"[a-z0-9][a-z0-9-]*", clip)
+                or not isinstance(item, list)
+                or len(item) != 2
+                or not isinstance(item[0], str)
+                or not item[0].strip()
+                or not isinstance(item[1], list)
+                or not item[1]
+                or any(type(uid) is not int or not 1 <= uid < 255 for uid in item[1])
+            ):
+                raise ValueError(f"Invalid development target for {clip}")
+    if (TARGETS.keys() | BOX_ONLY.keys()) & targets.keys() or spec["fps"] != FPS:
+        raise ValueError("Development split overlaps the frozen evaluation panel or changed rate")
+    return targets
+
+
+def capture(root, data, name, stress, panel=None):
     import torch
 
     cfg = settings("local_4gb", device="cuda", precision="fp32", tracking=True, policy="full")
     spec = yaml.safe_load(DEV.read_text())
-    targets = (
-        STRESS_TARGETS if stress else {clip: (label, (1,)) for clip, label in spec["train"].items()}
-    )
+    targets = development_targets(spec, stress, panel)
     fps = 30 if stress else FPS
-    if TARGETS.keys() & targets.keys() or spec["fps"] != FPS:
-        raise ValueError("Development split overlaps the frozen evaluation panel or changed rate")
-    seqs = [davis(data, clip, label, fps=fps, ids=ids) for clip, (label, ids) in targets.items()]
+    seqs = [
+        davis(data, clip, label, fps=fps, ids=tuple(ids)) for clip, (label, ids) in targets.items()
+    ]
     if len({seq.digest for seq in seqs}) != len(seqs):
         raise ValueError("Duplicate development sequences")
+    if panel is not None and any(
+        set(targets[seq.name][1]) != set().union(*seq.truth) for seq in seqs
+    ):
+        raise ValueError("The additional development panel has missing annotation IDs")
     file, digest = CHECKPOINTS[name]
     checkpoint = Path(os.getenv("PERCEPTLOOP_CACHE", ".cache")) / "checkpoints" / file
     if sha(checkpoint) != digest:
@@ -172,6 +205,7 @@ def capture(root, data, name, stress):
                     Path(__file__),
                     Path("scripts/detector_pilot.py"),
                     Path("src/perceptloop/inference.py"),
+                    *([panel] if panel is not None else []),
                 )
             },
         ),
@@ -224,12 +258,15 @@ def main():
     parser.add_argument("--model", choices=MODELS, default="fasterrcnn")
     parser.add_argument("--variant", choices=tuple(VARIANTS), default="replay")
     parser.add_argument("--output", type=Path, help="Write the replay to a separate directory")
+    parser.add_argument("--panel", type=Path, help="YAML target map for a separate stress panel")
     parser.add_argument(
         "--stress", action="store_true", help="Use the multi-object development replay"
     )
     args = parser.parse_args()
+    if args.panel is not None and (args.stage != "capture" or not args.stress):
+        parser.error("--panel requires capture --stress")
     if args.stage == "capture":
-        capture(args.root, args.data, args.model, args.stress)
+        capture(args.root, args.data, args.model, args.stress, args.panel)
     else:
         run_replay(args.root, args.variant, args.output)
 
