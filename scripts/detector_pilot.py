@@ -30,6 +30,10 @@ CHECKPOINTS = {
         "b556d3b43ab6c3f63d81bfb8835fe8756ac22da664357da100dccf96b6a6b42d",
     ),
 }
+NATIVE_FASTER_RCNN_CHECKPOINT = (
+    "fasterrcnn_mobilenet_v3_large_fpn-fb6a3cc7.pth",
+    "fb6a3cc702b1df54c18a44b26708cd083614211062d0c36d2ca7bf9270df3533",
+)
 
 
 class Candidate(SSDLite):
@@ -46,6 +50,11 @@ class Candidate(SSDLite):
         if name == "fasterrcnn":
             weights = detection.FasterRCNN_MobileNet_V3_Large_320_FPN_Weights.COCO_V1
             model = detection.fasterrcnn_mobilenet_v3_large_320_fpn(
+                weights=weights, box_score_thresh=cfg.confidence
+            )
+        elif name == "fasterrcnn_native":
+            weights = detection.FasterRCNN_MobileNet_V3_Large_FPN_Weights.COCO_V1
+            model = detection.fasterrcnn_mobilenet_v3_large_fpn(
                 weights=weights, box_score_thresh=cfg.confidence
             )
         else:

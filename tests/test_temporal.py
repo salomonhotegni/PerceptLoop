@@ -177,6 +177,35 @@ def test_paced_identity_gate_uses_switch_rate_in_each_pair(monkeypatch):
     )["advance"]
 
 
+def test_native_paced_selection_requires_all_offline_checks(monkeypatch, tmp_path):
+    monkeypatch.syspath_prepend("scripts")
+    import detector_resolution
+    from detector_pilot import NATIVE_FASTER_RCNN_CHECKPOINT
+    from paced_detector_pilot import native_selection
+
+    import perceptloop
+
+    protocol = dict(
+        study="native",
+        gate=detector_resolution.GATE,
+        arms={"fasterrcnn800": ["fasterrcnn_native", 800]},
+        checkpoints={"fasterrcnn_native": list(NATIVE_FASTER_RCNN_CHECKPOINT)},
+    )
+    (tmp_path / "protocol.json").write_text(json.dumps(protocol))
+    monkeypatch.setattr(detector_resolution, "checked_protocol", lambda _root: protocol)
+    monkeypatch.setattr(
+        detector_resolution, "SOURCE_PACKAGE", Path(perceptloop.__file__).resolve().parent
+    )
+    checks = dict(hota_gain=True, hota_interval=True, detector_p95=True, identity=True)
+    summary = tmp_path / "summary.json"
+    summary.write_text(json.dumps({"fasterrcnn800": {"advance": True, "checks": checks}}))
+    assert set(native_selection(tmp_path)) == {"protocol", "summary"}
+    checks["identity"] = False
+    summary.write_text(json.dumps({"fasterrcnn800": {"advance": True, "checks": checks}}))
+    with pytest.raises(ValueError, match="development gate"):
+        native_selection(tmp_path)
+
+
 @pytest.mark.parametrize(
     ("target", "error"),
     [

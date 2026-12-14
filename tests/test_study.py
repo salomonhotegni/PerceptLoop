@@ -40,6 +40,16 @@ def test_paired_targets_do_not_advance_rollout(monkeypatch, tmp_path):
     assert tracker.time is None and not tracker.states
 
 
+def test_native_detector_shape_accounts_for_long_side_cap(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    from detector_resolution import backbone_input
+
+    assert backbone_input("fasterrcnn_native", 800, (480, 854)) == [1, 3, 768, 1344]
+    assert backbone_input("fasterrcnn_native", 800, (854, 480)) == [1, 3, 1344, 768]
+    assert backbone_input("fasterrcnn_native", 800, (480, 640)) == [1, 3, 800, 1088]
+    assert backbone_input("ssdlite", 320, (480, 854)) == [1, 3, 320, 320]
+
+
 def test_indexed_masks_and_pull_stream(tmp_path):
     a = tmp_path / "JPEGImages" / "480p" / "sample"
     b = tmp_path / "Annotations" / "480p" / "sample"

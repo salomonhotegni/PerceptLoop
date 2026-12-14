@@ -1,4 +1,4 @@
-"""Screen batch-one detector input resolutions on verified DS4E development clips."""
+"""Screen batch-one detector configurations on verified DS4E development clips."""
 
 import argparse
 import json
@@ -11,7 +11,7 @@ from statistics import mean, median
 
 import numpy as np
 from association_study import observations, run_replay
-from detector_pilot import CHECKPOINTS, Candidate
+from detector_pilot import CHECKPOINTS, NATIVE_FASTER_RCNN_CHECKPOINT, Candidate
 from independent import BOX_ONLY, TARGETS
 from realtime import save
 from study import sha, write
@@ -23,13 +23,16 @@ from perceptloop.inference import SSDLite, doctor
 from perceptloop.statistics import paired_interval
 from perceptloop.tracking import iou
 
-ARMS = {
-    "ssdlite320": ("ssdlite", 320),
-    "fasterrcnn320": ("fasterrcnn", 320),
-    "fasterrcnn480": ("fasterrcnn", 480),
-    "ssdlite480": ("ssdlite", 480),
+STUDIES = {
+    "resolution": {
+        "ssdlite320": ("ssdlite", 320),
+        "fasterrcnn320": ("fasterrcnn", 320),
+        "fasterrcnn480": ("fasterrcnn", 480),
+        "ssdlite480": ("ssdlite", 480),
+    },
+    "native": {"ssdlite320": ("ssdlite", 320), "fasterrcnn800": ("fasterrcnn_native", 800)},
 }
-NATIVE = {"ssdlite480": "ssdlite320", "fasterrcnn480": "fasterrcnn320"}
+CONTROLS = {"ssdlite480": "ssdlite320", "fasterrcnn480": "fasterrcnn320"}
 FPS = 30
 GATE = {"hota_gain": 0.02, "hota_interval_low": 0, "p95_ratio": 2, "switch_rate_gain": 0}
 SOURCES = (
@@ -58,7 +61,7 @@ def sequences(clips):
         yield seq
 
 
-def prepare(root, association, data, species):
+def prepare(root, association, data, species, study):
     panel = Path("configs/experiments/association.yaml")
     transfer = load(association / "protocol.json")
     archived = load(association / "ssdlite/manifest.json")
@@ -92,21 +95,25 @@ def prepare(root, association, data, species):
     if clips.keys() & (TARGETS.keys() | BOX_ONLY.keys()):
         raise ValueError("Development input overlaps frozen evaluation")
     list(sequences(clips))
+    arms = STUDIES[study]
+    checkpoints = CHECKPOINTS | {"fasterrcnn_native": NATIVE_FASTER_RCNN_CHECKPOINT}
     root.mkdir(parents=True, mode=0o700)
     write(
         root / "protocol.json",
         dict(
             clips=clips,
-            arms=ARMS,
+            study=study,
+            arms=arms,
+            candidates=[a for a in arms if a not in ("ssdlite320", "fasterrcnn320")],
             fps=FPS,
             precision="fp32",
             confidence=0.4,
             warmup=5,
             gate=GATE,
-            checkpoints={m: CHECKPOINTS[m] for m, _ in ARMS.values()},
+            checkpoints={m: checkpoints[m] for m, _ in arms.values()},
             commands=[
                 sys.argv,
-                *([sys.executable, __file__, "capture", str(root), a] for a in ARMS),
+                *([sys.executable, __file__, "capture", str(root), a] for a in arms),
             ],
             source={str(f): sha(f) for f in SOURCES},
         ),
@@ -124,10 +131,19 @@ def make_detector(name, size, cfg):
     if name == "ssdlite":
         return SSDLite(cfg)
     model = Candidate(name, cfg)
-    if size != 320:
+    if name == "fasterrcnn" and size != 320:
         model.model.transform.min_size = (size,)
         model.model.transform.max_size = 864
     return model
+
+
+def backbone_input(name, size, source_size):
+    if name == "ssdlite":
+        return [1, 3, size, size]
+    cap = {320: 640, 480: 864, 800: 1333}[size]
+    scale = min(size / min(source_size), cap / max(source_size))
+    # TorchVision truncates resized dimensions and pads to the backbone stride.
+    return [1, 3, *(32 * ((int(dim * scale) + 31) // 32) for dim in source_size)]
 
 
 def capture(root, arm):
@@ -146,7 +162,11 @@ def capture(root, arm):
     if sha(checkpoint) != digest:
         raise ValueError(f"Changed checkpoint for {name}")
     cfg = settings(
-        "local_4gb", size=size, device="cuda", precision=protocol["precision"], policy="full"
+        "local_4gb",
+        size=size if name == "ssdlite" else 320,
+        device="cuda",
+        precision=protocol["precision"],
+        policy="full",
     )
     if cfg.confidence != protocol["confidence"]:
         raise ValueError("Changed score floor")
@@ -155,6 +175,8 @@ def capture(root, arm):
     folder.mkdir()
     model = make_detector(name, size, cfg)
     transform = model.model.transform
+    if name == "fasterrcnn_native" and (transform.min_size, transform.max_size) != ((800,), 1333):
+        raise ValueError("Unexpected native Faster R-CNN transform settings")
     clips = {}
     for seq in seqs:
         images = seq.images()
@@ -170,11 +192,9 @@ def capture(root, arm):
             hook.remove()
         if model.device != "cuda" or model.precision != protocol["precision"]:
             raise RuntimeError("Unexpected device or precision during warmup")
-        if (
-            not shapes
-            or len({tuple(shape) for shape in shapes}) != 1
-            or min(shapes[0][-2:]) != size
-        ):
+        source_size = first.shape[:2]
+        expected = backbone_input(name, size, source_size)
+        if shapes != [expected] * protocol["warmup"]:
             raise RuntimeError(f"Unexpected backbone input for {arm}/{seq.name}: {shapes}")
         output = folder / seq.name
         output.mkdir()
@@ -196,6 +216,7 @@ def capture(root, arm):
             source_sha256=seq.digest,
             raw_sha256=sha(raw),
             truth_sha256=sha(truth),
+            source_size=source_size,
             backbone_input=shapes[0],
             **model.memory(),
         )
@@ -272,7 +293,8 @@ def report(root, evaluator):
                 record_info["source_sha256"] != source["sha256"]
                 or record_info["frames"] != source["frames"]
                 or record_info["label"] != source["label"]
-                or min(record_info["backbone_input"][-2:]) != size
+                or record_info["backbone_input"]
+                != backbone_input(name, size, record_info["source_size"])
                 or truth_hashes.setdefault(clip, truth_hash) != truth_hash
             ):
                 raise ValueError(f"Changed capture or truth for {arm}/{clip}")
@@ -298,7 +320,7 @@ def report(root, evaluator):
             dog_on_bird_frames=bird_errors,
         )
     hota = {a: {c: r["HOTA"] for c, r in v["clips"].items()} for a, v in results.items()}
-    for arm, native in NATIVE.items():
+    for arm in protocol["candidates"]:
         value = results[arm]
         baseline = results["ssdlite320"]
         interval = paired_interval(hota[arm], hota["ssdlite320"], 75, 10000)
@@ -316,10 +338,13 @@ def report(root, evaluator):
         value.update(
             paired_hota_vs_default=interval,
             detector_p95_ratio=detector_ratio,
-            hota_gain_vs_native=mean(hota[arm].values()) - mean(hota[native].values()),
             checks=checks,
             advance=all(checks.values()),
         )
+        if arm in CONTROLS:
+            value["hota_gain_vs_native"] = mean(hota[arm].values()) - mean(
+                hota[CONTROLS[arm]].values()
+            )
     write(root / "summary.json", results)
     print(
         json.dumps(
@@ -340,9 +365,10 @@ def main():
     preflight.add_argument("--association-run", type=Path, required=True)
     preflight.add_argument("--association-data", type=Path, required=True)
     preflight.add_argument("--species-run", type=Path, required=True)
+    preflight.add_argument("--study", choices=STUDIES, default="resolution")
     run = stages.add_parser("capture")
     run.add_argument("root", type=Path)
-    run.add_argument("arm", choices=ARMS)
+    run.add_argument("arm", choices=sorted({a for arms in STUDIES.values() for a in arms}))
     analysis = stages.add_parser("report")
     analysis.add_argument("root", type=Path)
     analysis.add_argument("--eval-python", type=Path, required=True)
@@ -350,8 +376,12 @@ def main():
     if Path(perceptloop.__file__).resolve().parent != SOURCE_PACKAGE:
         parser.error("Use the checkout source. Set PYTHONPATH to the project's src directory.")
     if args.stage == "prepare":
-        prepare(args.root, args.association_run, args.association_data, args.species_run)
+        prepare(
+            args.root, args.association_run, args.association_data, args.species_run, args.study
+        )
     elif args.stage == "capture":
+        if args.arm not in checked_protocol(args.root)["arms"]:
+            parser.error(f"{args.arm} is not in this run's protocol")
         capture(args.root, args.arm)
     else:
         report(args.root, args.eval_python)
