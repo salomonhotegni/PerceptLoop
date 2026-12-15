@@ -206,6 +206,43 @@ def test_native_paced_selection_requires_all_offline_checks(monkeypatch, tmp_pat
         native_selection(tmp_path)
 
 
+@pytest.mark.parametrize("confidence", [None, 0.2])
+def test_native_association_capture_preserves_explicit_score_floor(
+    monkeypatch, tmp_path, confidence
+):
+    monkeypatch.syspath_prepend("scripts")
+    import association_study
+
+    calls = []
+
+    def capture(root, data, name, stress, panel, *, confidence):
+        calls.append((root, data, name, stress, panel, confidence))
+
+    argv = [
+        "association_study.py",
+        "capture",
+        str(tmp_path),
+        "--model",
+        "fasterrcnn_native",
+        "--stress",
+    ]
+    if confidence is not None:
+        argv.extend(("--confidence", str(confidence)))
+    monkeypatch.setattr(sys, "argv", argv)
+    monkeypatch.setattr(association_study, "capture", capture)
+    association_study.main()
+    assert calls == [
+        (
+            tmp_path,
+            Path(".cache/datasets/davis-phase2/DAVIS"),
+            "fasterrcnn_native",
+            True,
+            None,
+            confidence,
+        )
+    ]
+
+
 @pytest.mark.parametrize(
     ("target", "error"),
     [

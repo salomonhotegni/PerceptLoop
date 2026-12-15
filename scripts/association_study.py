@@ -13,17 +13,18 @@ from time import perf_counter
 import cv2
 import numpy as np
 import yaml
-from detector_pilot import CHECKPOINTS, Candidate
+from detector_pilot import CHECKPOINTS, NATIVE_FASTER_RCNN_CHECKPOINT, Candidate
 from independent import BOX_ONLY, TARGETS
 from realtime import replay, save
 from study import sha, write
 
+import perceptloop
 from perceptloop.core import Detection, settings
 from perceptloop.datasets import davis
 from perceptloop.inference import SSDLite, doctor
 from perceptloop.tracking import Tracker
 
-MODELS = ("ssdlite", "fasterrcnn")
+MODELS = ("ssdlite", "fasterrcnn", "fasterrcnn_native")
 DEV = Path("configs/experiments/value.yaml")
 FPS = 24
 VARIANTS = {
@@ -110,10 +111,16 @@ def development_targets(spec, stress, panel=None):
     return targets
 
 
-def capture(root, data, name, stress, panel=None):
+def capture(root, data, name, stress, panel=None, *, confidence=None):
     import torch
 
-    cfg = settings("local_4gb", device="cuda", precision="fp32", tracking=True, policy="full")
+    package = Path(perceptloop.__file__).resolve().parent
+    if name == "fasterrcnn_native" and package != Path("src/perceptloop").resolve():
+        raise ValueError("Use the checkout source. Set PYTHONPATH to the project's src directory.")
+    overrides = {"confidence": confidence} if confidence is not None else {}
+    cfg = settings(
+        "local_4gb", device="cuda", precision="fp32", tracking=True, policy="full", **overrides
+    )
     spec = yaml.safe_load(DEV.read_text())
     targets = development_targets(spec, stress, panel)
     fps = 30 if stress else FPS
@@ -126,7 +133,8 @@ def capture(root, data, name, stress, panel=None):
         set(targets[seq.name][1]) != set().union(*seq.truth) for seq in seqs
     ):
         raise ValueError("The additional development panel has missing annotation IDs")
-    file, digest = CHECKPOINTS[name]
+    checkpoints = CHECKPOINTS | {"fasterrcnn_native": NATIVE_FASTER_RCNN_CHECKPOINT}
+    file, digest = checkpoints[name]
     checkpoint = Path(os.getenv("PERCEPTLOOP_CACHE", ".cache")) / "checkpoints" / file
     if sha(checkpoint) != digest:
         raise ValueError(f"Unexpected checkpoint for {name}")
@@ -186,12 +194,14 @@ def capture(root, data, name, stress, panel=None):
         root / "manifest.json",
         dict(
             environment=doctor(),
+            runtime_package=str(package),
             model=name,
             checkpoint_sha256=digest,
             fps=fps,
             inputs={seq.name: seq.digest for seq in seqs},
             replay_sha256=video_sha,
             precision="fp32",
+            final_device=model.device,
             confidence=cfg.confidence,
             command=sys.argv,
             clips=clips,
@@ -256,6 +266,9 @@ def main():
     parser.add_argument("root", type=Path)
     parser.add_argument("--data", type=Path, default=Path(".cache/datasets/davis-phase2/DAVIS"))
     parser.add_argument("--model", choices=MODELS, default="fasterrcnn")
+    parser.add_argument(
+        "--confidence", type=float, help="Override the detector score floor for capture"
+    )
     parser.add_argument("--variant", choices=tuple(VARIANTS), default="replay")
     parser.add_argument("--output", type=Path, help="Write the replay to a separate directory")
     parser.add_argument("--panel", type=Path, help="YAML target map for a separate stress panel")
@@ -265,8 +278,12 @@ def main():
     args = parser.parse_args()
     if args.panel is not None and (args.stage != "capture" or not args.stress):
         parser.error("--panel requires capture --stress")
+    if args.confidence is not None and args.stage != "capture":
+        parser.error("--confidence requires capture")
     if args.stage == "capture":
-        capture(args.root, args.data, args.model, args.stress, args.panel)
+        capture(
+            args.root, args.data, args.model, args.stress, args.panel, confidence=args.confidence
+        )
     else:
         run_replay(args.root, args.variant, args.output)
 
