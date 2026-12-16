@@ -89,12 +89,15 @@ def run(
     limit: int = 0,
     camera: int = 0,
     warmup: int = 0,
+    warmup_preview: bool = False,
     trace: Path | None = None,
     db: Path | None = None,
     scheduler: Scheduler | None = None,
 ) -> dict[str, object]:
     if warmup < 0:
         raise ValueError("warmup cannot be negative")
+    if warmup_preview and (not warmup or not isinstance(source, str) or source == "webcam"):
+        raise ValueError("Preview warmup requires a local video file and positive warmup count")
     if cfg.async_inference and offline:
         raise ValueError("Asynchronous inference requires live input or benchmark --paced")
     scheduler = scheduler or Scheduler(cfg)
@@ -128,24 +131,37 @@ def run(
         )
         if worker:
             stack.callback(worker.close)
+        preview_stream = None
+        if warmup_preview:
+            assert isinstance(source, str)
+            preview_stream = Stream(source, cfg, offline, camera)
+            stack.callback(preview_stream.close)
+            preview_start = perf_counter()
+            image = preview_stream.preview()
+            preview_ms = (perf_counter() - preview_start) * 1000
         if warmup:
-            blank = np.zeros((cfg.height, cfg.width, 3), np.uint8)
+            if preview_stream is None:
+                image = np.zeros((cfg.height, cfg.width, 3), np.uint8)
+            warmup_start = perf_counter()
             if worker and cfg.deadline_aware:
-                worker.warmup(blank, warmup)
+                worker.warmup(image, warmup)
             else:
                 for _ in range(warmup):
-                    detector.predict(blank)
-            del blank
+                    detector.predict(image)
+            warmup_ms = (perf_counter() - warmup_start) * 1000
+            del image
         resources = Resources(detector.device == "cuda")
         stack.callback(resources.close)
         if isinstance(source, OfflineFrames):
             if not offline:
                 raise ValueError("Image sequences require offline execution")
             stream = source
+            stack.callback(stream.close)
         else:
-            stream = Stream(source, cfg, offline, camera)
+            stream = preview_stream or Stream(source, cfg, offline, camera)
+            if preview_stream is None:
+                stack.callback(stream.close)
             stream.thread.start()
-        stack.callback(stream.close)
         result = _process(
             stream,
             cfg,
@@ -171,6 +187,8 @@ def run(
             if cfg.defer_identity:
                 result["pending_identities"] = len(memory.waiting)
         result.update(warmup=warmup, initial_device=initial_device)
+        if preview_stream is not None:
+            result.update(warmup_preview=True, preview_decode_ms=preview_ms, warmup_ms=warmup_ms)
         return result
 
 

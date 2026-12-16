@@ -68,7 +68,19 @@ class Stream:
         self.wakeups = 0
         self.error: Exception | None = None
         self.captured = self.dropped = 0
+        self._first: Image | None = None
         self.thread = Thread(target=self._read, daemon=True)
+
+    def preview(self) -> Image:
+        """Decode one file frame before starting the capture thread."""
+        if self.live or self.thread.ident is not None or self.stop.is_set():
+            raise ValueError("A preview requires an unstarted local video capture")
+        if self._first is None:
+            ok, image = self.cap.read()
+            if not ok or image is None:
+                raise RuntimeError("Capture failed to return a frame")
+            self._first = image
+        return self._first.copy()
 
     def _publish(self, frame: Frame) -> None:
         while not self.stop.is_set():
@@ -93,11 +105,14 @@ class Stream:
                     max(0, start + self.captured / self.fps - perf_counter())
                 ):
                     break
-                ok, image = self.cap.read()
-                if not ok or image is None:
-                    if self.live or not self.captured:
-                        raise RuntimeError("Capture failed to return a frame")
-                    break
+                if self._first is not None:
+                    image, self._first = self._first, None
+                else:
+                    ok, image = self.cap.read()
+                    if not ok or image is None:
+                        if self.live or not self.captured:
+                            raise RuntimeError("Capture failed to return a frame")
+                        break
                 frame = Frame(self.captured, perf_counter(), image)
                 self.captured += 1
                 self._publish(frame)
@@ -141,6 +156,10 @@ class Stream:
         self.stop.set()
         if self.activity:
             self.activity.set()
+        if self.thread.ident is None:
+            self._first = None
+            self.cap.release()
+            return
         self.thread.join(timeout=2)
         if self.thread.is_alive():
             raise TimeoutError("Capture driver did not stop")

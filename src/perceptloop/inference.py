@@ -150,7 +150,9 @@ class MockDetector:
 
 
 class SSDLite:
-    def __init__(self, cfg: Settings) -> None:
+    cuda_byte_upload: bool = False
+
+    def __init__(self, cfg: Settings, *, cuda_byte_upload: bool = False) -> None:
         import torch
         from torchvision.models.detection import (
             SSDLite320_MobileNet_V3_Large_Weights,
@@ -158,6 +160,7 @@ class SSDLite:
         )
 
         self.torch = torch
+        self.cuda_byte_upload = cuda_byte_upload
         self.hybrid = cfg.appearance in ("hybrid", "adaptive")
         self.adaptive = cfg.appearance == "adaptive"
         self.device = select_device(cfg.device, torch.cuda.is_available())
@@ -197,12 +200,12 @@ class SSDLite:
         torch = self.torch
         with torch.inference_mode():
             rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
-            x = (
-                torch.from_numpy(rgb)
-                .permute(2, 0, 1)
-                .to(self.device, dtype=torch.float32)
-                .div_(255)
-            )
+            pixels = torch.from_numpy(rgb).permute(2, 0, 1)
+            if self.cuda_byte_upload and self.device == "cuda":
+                x = pixels.to(self.device).to(dtype=torch.float32)
+            else:
+                x = pixels.to(self.device, dtype=torch.float32)
+            x.div_(255)
             maps = []
             hook = None
             if self.hybrid:

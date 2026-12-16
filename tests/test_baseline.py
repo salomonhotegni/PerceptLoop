@@ -112,6 +112,46 @@ def test_paced_cli(video, monkeypatch, capsys):
     assert r["inferred"] == 3 and r["mode"] == "paced"
 
 
+def test_preview_preserves_frame_zero_through_cli(video, monkeypatch, capsys):
+    seen = []
+
+    class Observed(MockDetector):
+        def __init__(self, cfg, *, cuda_byte_upload=False):
+            assert cuda_byte_upload
+
+        def predict(self, image):
+            seen.append((image.shape, int(image[0, 0, 0])))
+            image.fill(255)
+            return super().predict(image)
+
+    monkeypatch.setattr("perceptloop.cli.SSDLite", Observed)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "perceptloop",
+            "benchmark",
+            "--source",
+            video,
+            "--warmup",
+            "1",
+            "--warmup-preview",
+            "--cuda-byte-upload",
+        ],
+    )
+    assert main() == 0
+    r = json.loads(capsys.readouterr().out)
+    assert r["warmup_preview"] and r["cuda_byte_upload"] and r["warmup"] == 1
+    assert r["captured"] == r["processed"] == r["inferred"] == 10
+    assert r["dropped"] == r["pending"] == 0
+    assert seen == [((96, 160, 3), 0)] + [((96, 160, 3), i * 10) for i in range(10)]
+
+
+def test_preview_rejects_live_capture():
+    with pytest.raises(ValueError, match="local video file"):
+        run("webcam", settings("cpu"), MockDetector(), warmup=1, warmup_preview=True)
+
+
 def test_invalid_capture(tmp_path):
     p = tmp_path / "empty.avi"
     p.touch()
@@ -164,7 +204,8 @@ def test_oom_retries_once_on_cpu(monkeypatch):
     assert detector.precision == "fp32"
 
 
-def test_release_on_detector_failure(video, monkeypatch):
+@pytest.mark.parametrize("preview", [False, True])
+def test_release_on_detector_failure(video, monkeypatch, preview):
     cap = cv2.VideoCapture(video)
     monkeypatch.setattr(cv2, "VideoCapture", lambda _: cap)
 
@@ -173,5 +214,13 @@ def test_release_on_detector_failure(video, monkeypatch):
             raise RuntimeError("model failed")
 
     with pytest.raises(RuntimeError, match="model failed"):
-        run(video, settings("cpu", buffer=1), Broken(), headless=True, offline=True)
+        run(
+            video,
+            settings("cpu", buffer=1),
+            Broken(),
+            headless=True,
+            offline=True,
+            warmup=int(preview),
+            warmup_preview=preview,
+        )
     assert not cap.isOpened()

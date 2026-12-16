@@ -176,8 +176,14 @@ def main() -> int:
         p.add_argument("--refresh-ms", type=int)
         p.add_argument("--motion-threshold", type=float)
         p.add_argument("--trace", type=Path, help="new JSONL file for frame decisions and tracks")
+        p.add_argument("--warmup", type=int, default=0, help="number of unmeasured detector calls")
         p.add_argument(
-            "--warmup", type=int, default=0, help="unmeasured detector calls on black frames"
+            "--warmup-preview", action="store_true", help="warm up on a local video's first frame"
+        )
+        p.add_argument(
+            "--cuda-byte-upload",
+            action="store_true",
+            help="transfer RGB bytes before CUDA FP32 conversion",
         )
         p.add_argument(
             "--limit", type=int, default=0, help="maximum processed frames (0 unlimited)"
@@ -277,7 +283,15 @@ def main() -> int:
         if args.source != "webcam" and not Path(args.source).is_file():
             raise ValueError(f"Missing video: {args.source}")
         benchmark = args.command == "benchmark"
-        detector = MockDetector() if args.backend == "mock" else SSDLite(cfg)
+        if args.cuda_byte_upload and args.backend != "ssdlite":
+            raise ValueError("Byte upload requires the SSDLite backend")
+        if args.warmup_preview and (args.source == "webcam" or args.warmup <= 0):
+            raise ValueError("Preview warmup requires a local video file and positive warmup count")
+        detector = (
+            MockDetector()
+            if args.backend == "mock"
+            else SSDLite(cfg, cuda_byte_upload=args.cuda_byte_upload)
+        )
         result = run(
             args.source,
             cfg,
@@ -289,10 +303,13 @@ def main() -> int:
             trace=args.trace,
             db=args.db,
             warmup=args.warmup,
+            warmup_preview=args.warmup_preview,
         )
         result.update(
             config=asdict(cfg), backend=args.backend, profile=args.profile, limit=args.limit
         )
+        if args.cuda_byte_upload:
+            result["cuda_byte_upload"] = True
         if benchmark:
             result["environment"] = doctor()
         print(json.dumps(result, indent=2))
