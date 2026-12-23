@@ -36,6 +36,16 @@ _CLASS_COLORS = {
     "chair": (248, 180, 165),
 }
 _ALIASES = {"tv": "monitor", "tvmonitor": "monitor", "cell phone": "phone", "mobile phone": "phone"}
+# Codecs available in the opencv-python wheels. MJPG and mp4v keep up with paced video;
+# VP8 plays in browsers but encodes slowly enough to cause capture drops.
+RECORD_CODECS = {".webm": "VP80", ".mp4": "mp4v", ".avi": "MJPG"}
+
+
+def check_record(path: Path) -> None:
+    if path.suffix.lower() not in RECORD_CODECS:
+        raise ValueError(f"--record needs one of {', '.join(RECORD_CODECS)}: {path}")
+    if path.exists():
+        raise ValueError(f"Recording already exists: {path}")
 
 
 @lru_cache(maxsize=256)
@@ -93,7 +103,10 @@ def run(
     trace: Path | None = None,
     db: Path | None = None,
     scheduler: Scheduler | None = None,
+    record: Path | None = None,
 ) -> dict[str, object]:
+    if record is not None:
+        check_record(record)
     if warmup < 0:
         raise ValueError("warmup cannot be negative")
     if warmup_preview and (not warmup or not isinstance(source, str) or source == "webcam"):
@@ -173,6 +186,7 @@ def run(
             memory,
             scheduler,
             worker,
+            record,
         )
         if memory:
             result.update(
@@ -203,6 +217,7 @@ def _process(
     memory: ObjectMemory | None,
     scheduler: Scheduler,
     worker: AsyncDetector | None,
+    recording: Path | None = None,
 ) -> dict[str, object]:
     tracker = (
         Tracker(max_age=max(1.0, cfg.refresh_ms / 500), flow=cfg.flow)
@@ -212,7 +227,8 @@ def _process(
     if tracker and not stream.live and not 0 < stream.fps <= 1000:
         raise ValueError("Temporal policies require valid file FPS")
     reasons: Counter[str] = Counter()
-    processed = inferred = rendered = objects = 0
+    processed = inferred = rendered = recorded = objects = 0
+    writer: cv2.VideoWriter | None = None
     samples: deque[float] = deque(maxlen=4096)
     times: deque[float] = deque(maxlen=4096)
     telemetry = resources.sample()
@@ -390,7 +406,7 @@ def _process(
                 f"| {decision.reason} {round(ms, 1) if ms is not None else '-'} ms | previous e2e {samples[-1] if samples else 0:.1f} ms"
             )
             quit_requested = False
-            if not headless:
+            if not headless or recording is not None:
                 display = frame.image.copy() if worker and decision.detect else frame.image
                 if decision.roi is not None:
                     x, y, r, b = decision.roi
@@ -401,6 +417,17 @@ def _process(
                     status,
                     memory.links if memory else None,
                 )
+            if recording is not None:
+                if writer is None:
+                    fps = stream.fps if 0 < stream.fps <= 1000 else 30.0
+                    height, width = display.shape[:2]
+                    fourcc = cv2.VideoWriter_fourcc(*RECORD_CODECS[recording.suffix.lower()])
+                    writer = cv2.VideoWriter(str(recording), fourcc, fps, (width, height))
+                    if not writer.isOpened():
+                        raise RuntimeError(f"Cannot write recording: {recording}")
+                writer.write(display)
+                recorded += 1
+            if not headless:
                 cv2.imshow("PerceptLoop", display)
                 key = cv2.waitKey(1) & 255
                 rendered += 1
@@ -460,6 +487,8 @@ def _process(
         end = perf_counter()
         cpu_seconds = process_time() - cpu_start
         captured, dropped = stream.captured, stream.dropped
+        if writer is not None:
+            writer.release()
         if not headless:
             cv2.destroyAllWindows()
     resources.sample()
@@ -497,6 +526,7 @@ def _process(
         capture_fps=captured / duration,
         inference_fps=inferred / duration,
         rendered_fps=rendered / duration,
+        recorded=recorded,
         latency_samples=len(samples),
         gpu=detector.memory(),
         async_inference=bool(worker),

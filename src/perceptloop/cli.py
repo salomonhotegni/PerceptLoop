@@ -190,6 +190,11 @@ def main() -> int:
         )
         if command == "run":
             p.add_argument("--headless", action="store_true")
+            p.add_argument(
+                "--record",
+                type=Path,
+                help="new .avi, .mp4 or .webm file for the annotated frames (.avi is fastest)",
+            )
         else:
             p.add_argument("--paced", action="store_true")
     args = parser.parse_args()
@@ -304,6 +309,7 @@ def main() -> int:
             db=args.db,
             warmup=args.warmup,
             warmup_preview=args.warmup_preview,
+            record=getattr(args, "record", None),
         )
         result.update(
             config=asdict(cfg), backend=args.backend, profile=args.profile, limit=args.limit

@@ -61,6 +61,17 @@ python -m perceptloop run --source video.mp4 --device cpu --tracking
 
 Replace `video.mp4` with a local video. Use `--source webcam` for a camera and `--headless` to skip display. On first inference, TorchVision downloads the COCO checkpoint unless it is cached. For disconnected use, place the [official checkpoint](https://download.pytorch.org/models/ssdlite320_mobilenet_v3_large_coco-a79551df.pth) in `.cache/checkpoints/` under its original filename. Use `PERCEPTLOOP_CACHE` to choose another cache directory. [Checkpoint digest and hardware profiles](docs/hardware_profiles.md)
 
+## Record annotated video
+
+Add `--record` to save the boxes, track labels and status line as a video. It works with `--headless`, so you can record on a machine without a display.
+
+```bash
+python -m perceptloop run --source video.mp4 --tracking --headless --record tracked.avi
+ffmpeg -i tracked.avi -c:v libx264 -pix_fmt yuv420p -movflags +faststart tracked.mp4
+```
+
+The file must not already exist. `.avi` (MJPG) and `.mp4` (MPEG-4 Part 2) keep up with paced playback. `.webm` (VP8) plays directly in browsers but encodes slowly enough to drop frames. The optional `ffmpeg` step converts a recording to H.264 for browsers and video sites. The recording contains only processed frames, so frames dropped during capture are missing from it.
+
 ## Measure paced playback
 
 ```bash

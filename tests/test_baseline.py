@@ -91,6 +91,45 @@ def test_offline(video):
     assert r["inference_ms"]["p50"] <= r["end_to_end_ms"]["p50"]
 
 
+@pytest.mark.parametrize("suffix", [".webm", ".avi"])
+def test_record_writes_annotated_frames(video, tmp_path, suffix):
+    out = tmp_path / f"out{suffix}"
+    cfg = settings("cpu", buffer=1, tracking=True)
+    trace = tmp_path / "trace.jsonl"
+    r = run(video, cfg, MockDetector(), offline=True, headless=True, record=out, trace=trace)
+    assert r["recorded"] == r["processed"] == 10 and r["rendered"] == 0
+    assert len(trace.read_text().splitlines()) == 10
+    cap = cv2.VideoCapture(str(out))
+    try:
+        frames = []
+        while (ok := cap.read())[0]:
+            frames.append(ok[1])
+    finally:
+        cap.release()
+    assert len(frames) == 10 and frames[0].shape == (96, 160, 3)
+    # The plain clip is grey; the recording carries the boxes and status overlay.
+    assert np.ptp(frames[0].astype(int).sum(axis=2)) > 100
+
+
+@pytest.mark.parametrize("name", ["out.mkv", "exists.webm"])
+def test_record_rejects_bad_target(video, tmp_path, name):
+    out = tmp_path / name
+    if name.startswith("exists"):
+        out.write_bytes(b"keep")
+    with pytest.raises(ValueError):
+        run(video, settings("cpu"), MockDetector(), offline=True, headless=True, record=out)
+    assert not name.startswith("exists") or out.read_bytes() == b"keep"
+
+
+def test_record_cli(video, tmp_path, monkeypatch, capsys):
+    out = tmp_path / "demo.webm"
+    argv = ["perceptloop", "run", "--source", video, "--backend", "mock", "--headless"]
+    monkeypatch.setattr(sys, "argv", argv + ["--record", str(out), "--limit", "4"])
+    assert main() == 0
+    r = json.loads(capsys.readouterr().out)
+    assert r["recorded"] == 4 and out.stat().st_size > 0
+
+
 def test_paced_cli(video, monkeypatch, capsys):
     monkeypatch.setattr(
         sys,
