@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=75"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,6 +7,8 @@ name = "perceptloop"
 version = "0.1.1"
 description = "Resource-aware video perception research baseline"
 requires-python = ">=3.11,<3.14"
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = ["numpy==2.1.2", "opencv-python==4.11.0.86", "PyYAML==6.0.2", "psutil==7.0.0"]
 
 [project.optional-dependencies]

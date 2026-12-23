@@ -1,6 +1,6 @@
 # PerceptLoop 0.1.1 · Local release
 
-This folder contains a Python wheel, a generated-video example, the Windows dependency lock and SHA256SUMS. Keep the folder local. No project distribution license has been selected.
+This folder contains a Python wheel, a generated-video example, the Windows dependency lock and SHA256SUMS. PerceptLoop is released under the MIT License; see LICENSE in the repository.
 
 ## Install on Windows
 
@@ -65,4 +65,4 @@ Paced runs can drop frames under load. The smoke script fails if any drop. Use `
 
 The example uses a temporary synthetic video and in-memory state. Persistence requires an explicit database path. Treat databases, descriptors, traces, paths and exported reports as private. Keep personal settings in ignored *.local.yaml files. Person tracks are excluded from appearance matching. No recording is enabled by default.
 
-The wheel excludes weights, calibration results, videos, data, private settings and databases. [TorchVision's model notice](https://github.com/pytorch/vision#pre-trained-model-license) calls for separate review of pretrained model permissions. Consult the [DAVIS provider](https://davischallenge.org/davis2017/code.html) for the study data. Redistribution rights for either asset have not been established. No publishing or redistribution is part of this release.
+The wheel excludes weights, calibration results, videos, data, private settings and databases. [TorchVision's model notice](https://github.com/pytorch/vision#pre-trained-model-license) calls for separate review of pretrained model permissions. Consult the [DAVIS provider](https://davischallenge.org/davis2017/code.html) for the study data. Redistribution rights for either asset have not been established, and the MIT License for PerceptLoop does not extend to them.

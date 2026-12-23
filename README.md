@@ -77,4 +77,4 @@ python scripts/smoke.py --profile cpu
 
 ## Release status and licensing
 
-PerceptLoop is a research prototype. Project licensing is pending. Model checkpoints and third-party datasets are separate from the source checkout. Review their terms for your intended use. [Model and data notes](docs/local_release.md#privacy-and-terms)
+PerceptLoop is a research prototype released under the [MIT License](LICENSE). The license covers the PerceptLoop source code only. Model checkpoints and third-party datasets are separate from the source checkout. Review their terms for your intended use. [Model and data notes](docs/local_release.md#privacy-and-terms)
