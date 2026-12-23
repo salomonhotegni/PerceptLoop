@@ -1,14 +1,34 @@
 # PerceptLoop
 
+[![Release](https://img.shields.io/github/v/release/salomonhotegni/PerceptLoop)](https://github.com/salomonhotegni/PerceptLoop/releases/latest)
+[![Python 3.11–3.13](https://img.shields.io/badge/python-3.11%E2%80%933.13-blue)](pyproject.toml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
 PerceptLoop is a Python research tool for detecting and tracking objects in local video. It compares when to run a detector, how to keep tracks between detections, and when to retain observations in SQLite. Use it with a camera or a video file, or run a headless benchmark that reports frame counts, detector time, and frame age.
 
 - Run TorchVision SSDLite on CPU or CUDA. The mock backend provides a camera-free check with a generated video.
 - Compare full inference with fixed, motion-based, and resource-aware scheduling. Track objects between detector calls and count capture drops separately from deliberate skips.
 - Opt in to SQLite for object recall and scene queries. Treat inferred object returns and relationships as hypotheses.
 
+## Install
+
+Use Python 3.11–3.13 in a virtual environment. Install the latest release from GitHub:
+
+```bash
+python -m pip install "git+https://github.com/salomonhotegni/PerceptLoop.git@v0.1.1"
+perceptloop --version
+```
+
+Or download `perceptloop-0.1.1-py3-none-any.whl` from the [latest release](https://github.com/salomonhotegni/PerceptLoop/releases/latest), verify it against `SHA256SUMS`, and run `python -m pip install perceptloop-0.1.1-py3-none-any.whl`. Either way installs the `perceptloop` command. To run real detection, add the detector packages as described in [Run SSDLite on your video](#run-ssdlite-on-your-video).
+
 ## Quickstart
 
-From the repository root, use Python 3.11–3.13 with `venv` and pip. This check uses the mock backend and requires no camera, GPU, dataset, or model weights.
+Clone the repository to run the camera-free smoke check. Use Python 3.11–3.13 with `venv` and pip. This check uses the mock backend and requires no camera, GPU, dataset, or model weights.
+
+```bash
+git clone https://github.com/salomonhotegni/PerceptLoop.git
+cd PerceptLoop
+```
 
 ### Linux
 
