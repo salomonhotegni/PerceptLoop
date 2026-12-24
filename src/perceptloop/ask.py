@@ -122,6 +122,9 @@ def choose(
     if name != "openai":
         if base_url:
             raise ValueError("--base-url applies only to the openai provider")
+        if name == "bedrock":
+            # botocore reads only AWS_DEFAULT_REGION and profile config, so honor AWS_REGION too.
+            region = region or env.get("AWS_REGION") or None
         return Choice(name, model, max_tokens or MAX_TOKENS, region, aws_profile)
     url = (base_url or env.get("PERCEPTLOOP_OPENAI_BASE_URL") or OPENAI_URL).rstrip("/")
     parts = urlsplit(url)
@@ -359,7 +362,10 @@ def _bedrock(choice: Choice, system: str, user: str) -> Reply:
     if not text:
         raise RuntimeError(f"Bedrock returned no answer (stop reason {stop})")
     usage = response.get("usage", {})
-    return Reply(text, choice.model, usage.get("inputTokens"), usage.get("outputTokens"), stop)
+    # Converse reports prompt-cache reads and writes apart from uncached input tokens.
+    keys = ("inputTokens", "cacheReadInputTokens", "cacheWriteInputTokens")
+    sent = sum(usage.get(k) or 0 for k in keys) if "inputTokens" in usage else None
+    return Reply(text, choice.model, sent, usage.get("outputTokens"), stop)
 
 
 def _anthropic(choice: Choice, system: str, user: str) -> Reply:

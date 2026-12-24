@@ -147,6 +147,8 @@ def test_message_wraps_records_and_bounds_the_question():
 
 def test_choose_flags_environment_and_defaults():
     assert choose(env={}) == asking.Choice("bedrock", "global.amazon.ergo-1.0", 16000)
+    assert choose(env={"AWS_REGION": "eu-west-1"}).region == "eu-west-1"
+    assert choose(region="us-east-1", env={"AWS_REGION": "eu-west-1"}).region == "us-east-1"
     assert choose(env={"PERCEPTLOOP_ASK_PROVIDER": "Anthropic"}).model == "claude-opus-5-6"
     profile = choose(model="us.amazon.ergo-1.0", region="us-west-2", aws_profile="dev", env={})
     assert (profile.model, profile.region, profile.aws_profile) == (
@@ -243,6 +245,17 @@ def test_bedrock_sends_converse_to_ergo_and_skips_reasoning(fake_aws):
         messages=[{"role": "user", "content": [{"text": "records and question"}]}],
         inferenceConfig={"maxTokens": 16000},
     )
+
+
+def test_bedrock_counts_cached_input_tokens(fake_aws):
+    response = converse_response({"text": "ok"})
+    response["usage"] |= {
+        "inputTokens": 4,
+        "cacheReadInputTokens": 3600,
+        "cacheWriteInputTokens": 0,
+    }
+    fake_aws["response"] = response
+    assert ask(choose(env={}), SYSTEM, "q").input_tokens == 3604
 
 
 def test_bedrock_explains_credentials_access_and_empty_answers(fake_aws):
