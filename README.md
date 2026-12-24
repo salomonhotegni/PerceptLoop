@@ -15,11 +15,11 @@ PerceptLoop is a Python research tool for detecting and tracking objects in loca
 Use Python 3.11–3.13 in a virtual environment. Install the latest release from GitHub:
 
 ```bash
-python -m pip install "git+https://github.com/salomonhotegni/PerceptLoop.git@v0.1.1"
+python -m pip install "git+https://github.com/salomonhotegni/PerceptLoop.git@v0.2.0"
 perceptloop --version
 ```
 
-Or download `perceptloop-0.1.1-py3-none-any.whl` from the [latest release](https://github.com/salomonhotegni/PerceptLoop/releases/latest), verify it against `SHA256SUMS`, and run `python -m pip install perceptloop-0.1.1-py3-none-any.whl`. Either way installs the `perceptloop` command. To run real detection, add the detector packages as described in [Run SSDLite on your video](#run-ssdlite-on-your-video).
+Or download `perceptloop-0.2.0-py3-none-any.whl` from the [latest release](https://github.com/salomonhotegni/PerceptLoop/releases/latest), verify it against `SHA256SUMS`, and run `python -m pip install perceptloop-0.2.0-py3-none-any.whl`. Either way installs the `perceptloop` command. To run real detection, add the detector packages as described in [Run SSDLite on your video](#run-ssdlite-on-your-video).
 
 ## Quickstart
 
