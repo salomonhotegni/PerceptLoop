@@ -60,7 +60,13 @@ The training label generator branches from `Tracker.fork()`. Each branch owns it
 
 ## Live pipeline
 
-The milestone runs one source, one capture thread, one inference consumer and optional HighGUI rendering on the caller thread. CLI resolves settings and constructs the detector before opening the camera. The capture owner timestamps each decoded BGR uint8 frame using a monotonic clock and assigns an increasing index. A frame belongs to the consumer after dequeue. Only the display path mutates pixels. Detection returns CPU values with pixel xyxy corners in original coordinates, category and confidence. No raw frames are persisted.
+The milestone runs one source, one capture thread, one inference consumer and optional HighGUI rendering on the caller thread. CLI resolves settings and constructs the detector before opening the camera. The capture owner timestamps each decoded BGR uint8 frame using a monotonic clock and assigns an increasing index. A frame belongs to the consumer after dequeue. Only the display path mutates pixels. Detection returns CPU values with pixel xyxy corners in original coordinates, category and confidence. No raw frames are persisted. `--record` writes annotated frames only on request.
+
+## Recording and narration
+
+`run --record PATH` writes each processed frame after overlay drawing. The path must be new and end in `.avi` (MJPG), `.mp4` (MPEG-4 Part 2) or `.webm` (VP8). Overlays are drawn for the writer even with `--headless`. The OpenCV writer opens on the first frame at the source's nominal rate, or 30 FPS when unknown, and is released on every exit. Encoding runs on the processing thread and adds to frame latency. VP8 is slow enough to cause drops in paced playback. Capture drops never reach the file, so a recording is not a complete copy of the source. The result counts recorded frames separately from displayed frames.
+
+`--narrate` writes one flushed line per notable event to stderr or a new text file. With object memory it follows each update's memory events and persistent object IDs. Without memory it enables tracking and reports confirmed tracks appearing and leaving. The same event for the same identity is suppressed for two seconds. Files are stamped with source seconds and live sources with local time. Narration reads existing state and changes no scheduling, tracking or memory decision. The result counts narrated lines.
 
 ## Decisions
 
