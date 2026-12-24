@@ -84,7 +84,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("runner", type=Path, help="perceptloop-run executable")
     parser.add_argument("model", type=Path, help="file from scripts/export_onnx.py")
-    parser.add_argument("sources", type=Path, nargs="+", help="videos or folders of JPEG frames")
+    parser.add_argument(
+        "sources", type=Path, nargs="+", help="videos or folders of .jpg or .png frames"
+    )
     parser.add_argument("--device", default="cpu", choices=("cpu", "cuda"))
     parser.add_argument("--confidence", type=float, default=0.4)
     parser.add_argument("--threads", type=int, default=0, help="CPU threads for every arm")

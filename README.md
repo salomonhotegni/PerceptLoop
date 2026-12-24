@@ -164,6 +164,7 @@ python scripts/smoke.py --profile cpu
 - [Research plan and roadmap](docs/development_roadmap.md)
 - [Endurance protocol and measured limits](docs/endurance.md)
 - [C++ detector and tracker](docs/cpp_runtime.md) (in development)
+- [Accuracy on KITTI driving video](docs/kitti.md)
 - [Contributor instructions](AGENTS.md)
 
 ## Release status and licensing

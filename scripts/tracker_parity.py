@@ -164,7 +164,7 @@ def python_tracks(
 
 def frames(source: Path) -> Iterator[Image]:
     if source.is_dir():
-        for path in sorted(source.glob("*.jpg")):
+        for path in sorted(p for p in source.iterdir() if p.suffix in (".jpg", ".png")):
             yield cv2.imread(str(path))
         return
     cap = cv2.VideoCapture(str(source))
@@ -178,7 +178,9 @@ def frames(source: Path) -> Iterator[Image]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path, help="perceptloop-track executable")
-    parser.add_argument("sources", type=Path, nargs="+", help="videos or folders of JPEG frames")
+    parser.add_argument(
+        "sources", type=Path, nargs="+", help="videos or folders of .jpg or .png frames"
+    )
     parser.add_argument("--device", default="cpu", choices=("cpu", "cuda"))
     parser.add_argument("--fps", type=float, default=30.0)
     parser.add_argument("--interval", type=int, default=1, help="run the detector every N frames")

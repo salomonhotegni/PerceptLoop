@@ -8,7 +8,7 @@ This work moves the detector and tracker to C++ so they can run without Python o
 | C++ tracker | Done |
 | C++ detector on ONNX Runtime, CPU and CUDA | Done |
 | TensorRT | Planned |
-| Evaluation on a driving dataset | Planned |
+| Evaluation on a driving dataset | [Done on KITTI](kitti.md) |
 
 ## Export SSDLite to ONNX
 
@@ -21,7 +21,7 @@ python3 -m venv .venv-onnx
 .venv-onnx/bin/python scripts/export_onnx.py .cache/onnx/ssdlite320.onnx video.mp4
 ```
 
-The script exports the model, then compares its detections with TorchVision's on every frame of the video or JPEG folder you pass. It exits with an error if a box differs by more than one pixel or a score by more than 0.001. The checkpoint terms also apply to the exported file, so `.onnx` files are ignored by Git.
+The script exports the model, then compares its detections with TorchVision's on every frame of the video or folder of `.jpg` or `.png` images you pass. It exits with an error if a box differs by more than one pixel or a score by more than 0.001. The checkpoint terms also apply to the exported file, so `.onnx` files are ignored by Git.
 
 | Tensor | Shape | Contents |
 |---|---|---|
@@ -108,7 +108,7 @@ Results on DS4E, 24 December 2026, with g++ 14.2.0, ONNX Runtime 1.32.0 and PyTo
 
 A rounding tie is a coordinate within a billionth of a pixel of a half, where the last bits of OpenCV's Kalman gain decide the direction. The comparison accepts a one-pixel shift only in that case.
 
-These checks show that the ports reproduce the Python results. They do not measure accuracy.
+These checks show that the ports reproduce the Python results. They do not measure accuracy. The [KITTI evaluation](kitti.md) does.
 
 ### TF32 on recent NVIDIA GPUs
 

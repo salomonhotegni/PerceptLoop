@@ -84,7 +84,7 @@ def export(core: Core, labels: list[str], path: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("output", type=Path, help="new .onnx file")
-    parser.add_argument("sources", type=Path, nargs="+", help="videos or folders of JPEG frames")
+    parser.add_argument("sources", type=Path, nargs="+", help="videos or folders of images")
     parser.add_argument("--confidence", type=float, default=0.4)
     parser.add_argument("--every", type=int, default=1, help="check every Nth frame")
     parser.add_argument("--max-box-px", type=int, default=1)
