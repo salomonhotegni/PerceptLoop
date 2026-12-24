@@ -70,7 +70,7 @@ The milestone runs one source, one capture thread, one inference consumer and op
 
 ## Native runtime
 
-The [C++ runtime](cpp_runtime.md) in `cpp/` is separate from the Python package and is not in the wheel. `perceptloop.tracking.Tracker` stays the reference: a change to its association, lifecycle or filter must be made in `cpp/src/tracker.cpp` too, and `tests/test_cpp_tracker.py` compares the two. The C++ tracker takes an optical-flow estimate as input and does not compute one. The exported SSDLite graph excludes the image transform and non-maximum suppression, so each runtime must reproduce those steps.
+The [C++ runtime](cpp_runtime.md) in `cpp/` is separate from the Python package and is not in the wheel. `perceptloop.tracking.Tracker` stays the reference: a change to its association, lifecycle or filter must be made in `cpp/src/tracker.cpp` too, and `tests/test_cpp_tracker.py` compares the two. The C++ tracker takes an optical-flow estimate as input and does not compute one. The exported SSDLite graph excludes the image transform and non-maximum suppression, so each runtime must reproduce those steps. The C++ detector fails when the requested device is unavailable, while the Python detector falls back to the CPU.
 
 ## Decisions
 

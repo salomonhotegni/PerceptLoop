@@ -163,7 +163,7 @@ python scripts/smoke.py --profile cpu
 - [Architecture and runtime contracts](docs/architecture.md)
 - [Research plan and roadmap](docs/development_roadmap.md)
 - [Endurance protocol and measured limits](docs/endurance.md)
-- [C++ tracker and ONNX export](docs/cpp_runtime.md) (in development)
+- [C++ detector and tracker](docs/cpp_runtime.md) (in development)
 - [Contributor instructions](AGENTS.md)
 
 ## Release status and licensing

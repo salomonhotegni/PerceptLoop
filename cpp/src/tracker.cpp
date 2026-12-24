@@ -5,20 +5,14 @@
 #include <stdexcept>
 #include <tuple>
 
+#include "round.hpp"
+
 namespace perceptloop {
 namespace {
 
 constexpr std::size_t kMaxTracks = 256;
 constexpr double kMeasurementNoise = 9;
 constexpr double kAccelerationNoise = 10000;  // (100 px/s^2)^2
-
-// Python's round(): halves go to the even neighbour, whatever the FPU rounding mode.
-std::int64_t round_even(double value) {
-    const double low = std::floor(value);
-    const double part = value - low;
-    const bool up = part > 0.5 || (part == 0.5 && std::fmod(low, 2) != 0);
-    return static_cast<std::int64_t>(low) + (up ? 1 : 0);
-}
 
 double center_x(const Box& b) { return static_cast<double>(b.left + b.right) / 2; }
 double center_y(const Box& b) { return static_cast<double>(b.top + b.bottom) / 2; }

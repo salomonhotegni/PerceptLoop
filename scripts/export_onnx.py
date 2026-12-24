@@ -11,16 +11,13 @@ import json
 import sys
 from pathlib import Path
 
-import cv2
 import numpy as np
 import torch
+from ssd_reference import SIZE, postprocess, preprocess
 from torch import nn
 
-from perceptloop.core import Image, settings
+from perceptloop.core import settings
 from perceptloop.inference import SSDLite
-
-SIZE = 320
-NMS_IOU, TOP_K = 0.55, 300
 
 
 class Core(nn.Module):
@@ -42,41 +39,6 @@ class Core(nn.Module):
         return out["cls_logits"].softmax(-1), boxes[None]
 
 
-def preprocess(image: Image) -> np.ndarray:
-    """RGB in [-1, 1], resized with half-pixel bilinear sampling and no antialiasing."""
-    rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB).astype(np.float32) / 255
-    rgb = cv2.resize((rgb - 0.5) / 0.5, (SIZE, SIZE), interpolation=cv2.INTER_LINEAR)
-    return rgb.transpose(2, 0, 1)[None]
-
-
-def suppress(boxes: np.ndarray, scores: np.ndarray) -> list[int]:
-    order, keep = list(np.argsort(-scores, kind="stable")), []
-    area = (boxes[:, 2] - boxes[:, 0]) * (boxes[:, 3] - boxes[:, 1])
-    while order:
-        i = order.pop(0)
-        keep.append(i)
-        rest = np.array(order, dtype=int)
-        low = np.maximum(boxes[i, :2], boxes[rest, :2])
-        high = np.minimum(boxes[i, 2:], boxes[rest, 2:])
-        joint = np.prod(np.clip(high - low, 0, None), axis=1)
-        order = list(rest[joint / (area[i] + area[rest] - joint) <= NMS_IOU])
-    return keep
-
-
-def postprocess(scores: np.ndarray, boxes: np.ndarray, shape: tuple[int, int], threshold: float):
-    """Return (box, class index, score) rows, best first, like torchvision's SSD."""
-    boxes = np.clip(boxes, 0, SIZE)
-    rows = []
-    for label in range(1, scores.shape[1]):
-        index = np.flatnonzero(scores[:, label] > threshold)
-        index = index[np.argsort(-scores[index, label], kind="stable")][:TOP_K]
-        for k in suppress(boxes[index], scores[index, label]):
-            rows.append((float(scores[index[k], label]), label, boxes[index[k]]))
-    rows.sort(key=lambda r: -r[0])
-    scale = np.array([shape[1], shape[0]] * 2, dtype=np.float32) / SIZE
-    return [(tuple(np.rint(b * scale).astype(int).tolist()), c, s) for s, c, b in rows[:TOP_K]]
-
-
 def match(reference: list, candidate: list) -> dict:
     """Pair each reference row with the nearest unused candidate of the same class."""
     left, box_error, score_error, missing = list(candidate), 0, 0.0, []
@@ -94,7 +56,7 @@ def match(reference: list, candidate: list) -> dict:
     return {"box_px": box_error, "score": score_error, "unmatched": unmatched}
 
 
-def export(core: Core, path: Path) -> None:
+def export(core: Core, labels: list[str], path: Path) -> None:
     import onnx
 
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -111,6 +73,7 @@ def export(core: Core, path: Path) -> None:
     for key, value in {
         "source": "torchvision SSDLite320_MobileNet_V3_Large_Weights.COCO_V1",
         "input": "RGB, x / 127.5 - 1, bilinear 320x320, NCHW float32",
+        "labels": "\n".join(labels),
     }.items():
         item = graph.metadata_props.add()
         item.key, item.value = key, value
@@ -136,7 +99,7 @@ def main() -> None:
     cfg = settings("cpu", device="cpu", confidence=args.confidence)
     detector = SSDLite(cfg)
     with torch.inference_mode():
-        export(Core(detector.model).eval(), args.output)
+        export(Core(detector.model).eval(), detector.labels, args.output)
     session = onnxruntime.InferenceSession(str(args.output), providers=["CPUExecutionProvider"])
 
     report = {

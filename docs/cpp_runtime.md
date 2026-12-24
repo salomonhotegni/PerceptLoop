@@ -4,9 +4,9 @@ This work moves the detector and tracker to C++ so they can run without Python o
 
 | Part | Status |
 |---|---|
-| ONNX export of SSDLite320 | Done, checked on CPU |
+| ONNX export of SSDLite320 | Done |
 | C++ tracker | Done |
-| C++ detector on ONNX Runtime | Planned |
+| C++ detector on ONNX Runtime, CPU and CUDA | Done |
 | TensorRT | Planned |
 | Evaluation on a driving dataset | Planned |
 
@@ -29,7 +29,7 @@ The script exports the model, then compares its detections with TorchVision's on
 | `scores` | 1 × 3234 × 91 | Class probabilities. Class 0 is background |
 | `boxes` | 1 × 3234 × 4 | Left, top, right, bottom in 320-pixel coordinates, before clipping |
 
-The caller resizes the image and filters the output: clip boxes to 0–320, keep the best 300 scores per class above the threshold, apply per-class non-maximum suppression at IoU 0.55, keep the best 300 overall, then scale to the original frame and round. `postprocess` in the script is the reference for this.
+The file also stores the class names, which the C++ detector reads. The caller resizes the image and filters the output: clip boxes to 0–320, keep the best 300 scores per class above the threshold, apply per-class non-maximum suppression at IoU 0.55, keep the best 300 overall, then scale to the original frame and round. `scripts/ssd_reference.py` is the reference for this, and `cpp/src/ssd.cpp` is the C++ version.
 
 ## Build the tracker
 
@@ -52,23 +52,77 @@ Link `perceptloop_tracker` and include `perceptloop/tracker.hpp`, or run the `pe
 
 It writes one line per track: frame index, ID, left, top, right, bottom, last score, observed, confirmed, misses, seconds since seen, position uncertainty in pixels, label. Options match the Python `Tracker` arguments, for example `--max-age 0.5 --flow`.
 
+## Build the detector
+
+The detector needs ONNX Runtime. The `perceptloop-run` program also needs OpenCV to read files. This example keeps both in the project cache, for Linux x64 and an installed CUDA 13 toolkit. ONNX Runtime also publishes CPU-only and CUDA 12 archives on its [release page](https://github.com/microsoft/onnxruntime/releases/tag/v1.32.0).
+
+```bash
+mkdir -p .cache/native/onnxruntime && cd .cache/native
+curl -LO https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-linux-x64-gpu_cuda13-1.32.0.tgz
+echo "f7f4bdaa2db5edd0652e9c205f2cba18317f74af3bf2fdeefa34b5af160f10f0  onnxruntime-linux-x64-gpu_cuda13-1.32.0.tgz" | sha256sum -c
+tar xzf onnxruntime-linux-x64-gpu_cuda13-1.32.0.tgz -C onnxruntime --strip-components=1
+python3 -m pip install --target cudnn --no-deps nvidia-cudnn-cu13==9.29.0.40
+conda create -y -p "$PWD/opencv" -c conda-forge --override-channels "libopencv=4.13.0=headless*"
+cd ../..
+cmake -S cpp -B cpp/build -DPERCEPTLOOP_DETECTOR=ON \
+  "-DCMAKE_PREFIX_PATH=$PWD/.cache/native/onnxruntime;$PWD/.cache/native/opencv" \
+  "-DPERCEPTLOOP_RUNTIME_DIRS=$PWD/.cache/native/cudnn/nvidia/cudnn/lib;/usr/local/cuda/lib64"
+cmake --build cpp/build
+```
+
+`PERCEPTLOOP_RUNTIME_DIRS` tells the program where to find the CUDA and cuDNN libraries. Leave it out for a CPU-only build.
+
+```bash
+cpp/build/perceptloop-run --model .cache/onnx/ssdlite320.onnx --source video.mp4 \
+  --device cuda --interval 3 --tracks tracks.txt
+```
+
+The source is a video or a folder of `.jpg` or `.png` images in name order. `--interval N` runs the detector on every Nth frame. `--tracks` writes the output format above, and `--detections` writes a file that `perceptloop-track` can read. Neither file may exist already. A summary with timings goes to standard output. With `--device cuda`, a missing GPU or library is an error: unlike the Python detector, this one never falls back to the CPU.
+
+To use the detector in another program, link `perceptloop_detector` and include `perceptloop/detector.hpp`. It takes 8-bit BGR pixels and does not depend on OpenCV.
+
 ## Checks
 
-`tests/test_cpp_tracker.py` compiles the tracker with `g++` (or `$CXX`) and compares it with `perceptloop.tracking.Tracker` on random scenes. It is skipped without a compiler. To compare on real detections:
+`tests/test_cpp_tracker.py` compiles the tracker with `g++` (or `$CXX`) and compares it with `perceptloop.tracking.Tracker` on random scenes. `tests/test_cpp_detector.py` compares the image transform and box filtering with the NumPy reference. Both are skipped without a compiler. To compare the tracker on real detections:
 
 ```bash
 .venv-onnx/bin/python scripts/tracker_parity.py cpp/build/perceptloop-track video.mp4 --device cuda
 ```
 
-Results on DS4E, 24 December 2026, with g++ 14.2.0, ONNX Runtime 1.32.0 (CPU) and PyTorch 2.6.0:
+To compare the whole detector with PyTorch, detections and speed:
+
+```bash
+.venv-onnx/bin/python scripts/detector_benchmark.py cpp/build/perceptloop-run .cache/onnx/ssdlite320.onnx video.mp4 --device cuda
+```
+
+Results on DS4E, 24 December 2026, with g++ 14.2.0, ONNX Runtime 1.32.0 and PyTorch 2.6.0:
 
 | Check | Input | Result |
 |---|---|---|
 | ONNX against TorchVision, both on CPU, threshold 0.4 | 285 DAVIS frames, 431 detections | Identical boxes, scores within 0.00002 |
 | Same, threshold 0.05 | 72 DAVIS frames, 7,357 detections | Identical boxes, scores within 0.00001 |
+| C++ detector against PyTorch, both on CPU | 285 DAVIS frames and 300 frames of the synthetic demo video | Identical boxes, scores within 0.00001 |
+| C++ detector against PyTorch, both on the A100 with TF32 off | 285 DAVIS frames and 600 demo frames | Identical boxes, scores within 0.00001 |
 | C++ against Python tracker, threshold 0.1, detector on every frame and every third frame | 285 DAVIS frames, 4 configurations | Every track identical |
 | C++ against Python tracker, random scenes | 3,200 scenes (the test runs 100), 3.0 million track rows | 5 boxes shifted by one pixel, all rounding ties |
 
 A rounding tie is a coordinate within a billionth of a pixel of a half, where the last bits of OpenCV's Kalman gain decide the direction. The comparison accepts a one-pixel shift only in that case.
 
-These checks show that the ports reproduce the Python results. They do not measure accuracy, and no GPU runtime has been compared yet.
+These checks show that the ports reproduce the Python results. They do not measure accuracy.
+
+### TF32 on recent NVIDIA GPUs
+
+PyTorch and ONNX Runtime both use TF32 convolutions by default on this GPU, even in FP32 mode. Scores then move by up to 0.005. When two overlapping candidates have almost the same score, the other one can win, so a box can jump: on 9 of 885 frames, C++ and PyTorch differed by more than one pixel, by up to 13. PyTorch on the GPU differs from PyTorch on the CPU in the same way, on 6 of 885 frames. Set `NVIDIA_TF32_OVERRIDE=0` for results that match the CPU. In one clip this raised the median C++ time from 2.74 to 2.91 ms.
+
+### Speed
+
+Median time from a decoded frame to final boxes, FP32, batch one. The ranges cover five clips with two runs each, in alternating order. Decoding, model loading and warmup are excluded.
+
+| Device | PyTorch, default | PyTorch, `--cuda-byte-upload` | C++ |
+|---|---|---|---|
+| A100 80 GB PCIe | 12.7–14.3 ms | 12.0–12.6 ms | 2.77–2.80 ms |
+| CPU, 8 threads | 22.1–30.3 ms | | 6.4–7.4 ms |
+
+On the A100, the network itself takes about 3.4 ms of PyTorch's 12.5 ms per call. Most of the rest is TorchVision's image transform, anchor generation and per-class filtering, which run as many small GPU operations. The C++ version bakes the anchors into the graph and does the other steps on the CPU in about 1 ms. Much of the gain therefore comes from this split, and a Python program built the same way could get part of it.
+
+Raw results: `runs/cpp-detector-20261224/`, which is not in the repository.

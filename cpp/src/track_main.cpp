@@ -5,7 +5,7 @@
 #include <stdexcept>
 #include <string>
 
-#include "perceptloop/tracker.hpp"
+#include "text.hpp"
 
 using namespace perceptloop;
 
@@ -31,15 +31,6 @@ TrackerOptions parse_options(int argc, char** argv) {
     return o;
 }
 
-void write(std::ostream& out, std::size_t frame, const std::vector<Track>& tracks) {
-    for (const auto& t : tracks) {
-        out << frame << ' ' << t.id << ' ' << t.box.left << ' ' << t.box.top << ' ' << t.box.right
-            << ' ' << t.box.bottom << ' ' << t.last_confidence << ' ' << t.observed << ' '
-            << t.confirmed << ' ' << t.misses << ' ' << t.age_since_seen << ' ' << t.sigma_px << ' '
-            << t.label << '\n';
-    }
-}
-
 void run(std::istream& in, std::ostream& out, Tracker tracker) {
     struct Frame {
         double t = 0;
@@ -52,7 +43,7 @@ void run(std::istream& in, std::ostream& out, Tracker tracker) {
     const auto flush = [&] {
         if (!frame) return;
         if (frame->motion) tracker.set_motion(*frame->motion);
-        write(out, index++, tracker.update(frame->t, frame->detections, frame->region));
+        write_tracks(out, index++, tracker.update(frame->t, frame->detections, frame->region));
     };
     for (std::string line; std::getline(in, line);) {
         ++line_number;
