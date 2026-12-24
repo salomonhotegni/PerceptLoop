@@ -8,7 +8,7 @@ PerceptLoop is a Python research tool for detecting and tracking objects in loca
 
 - Run TorchVision SSDLite on CPU or CUDA. The mock backend provides a camera-free check with a generated video.
 - Compare full inference with fixed, motion-based, and resource-aware scheduling. Track objects between detector calls and count capture drops separately from deliberate skips.
-- Opt in to SQLite for object recall and scene queries. Treat inferred object returns and relationships as hypotheses.
+- Opt in to SQLite for object recall and scene queries, and ask free-form questions about a scene with a language model you choose. Treat inferred object returns and relationships as hypotheses.
 
 ## Install
 
@@ -89,6 +89,47 @@ python -m perceptloop run --source video.mp4 --policy memory --db desk.sqlite --
 ```
 
 With object memory (`--db` or the memory policy), lines follow memory events and use object IDs that persist in the database: appeared, moved, missing, back where it was, reappeared, no longer tracked and identity uncertain. Without memory, `--narrate` turns on tracking and reports confirmed tracks appearing and leaving, with track IDs. Video files are stamped with the source second and live sources with the local time. The same event for the same object is not repeated within two seconds. Lines report what the detector, tracker and memory conclude. A missing or lost object may still be there, and a new ID may be an object seen before.
+
+## Ask questions
+
+`perceptloop ask` answers a free-form question about a memory database with a language model. Collect a database with `--db` first, then ask:
+
+```bash
+python -m perceptloop run --source video.mp4 --policy memory --db desk.sqlite --headless
+python -m perceptloop ask --db desk.sqlite "Where did the teddy bear go, and when?"
+```
+
+The answer goes to stdout. The provider, the model that answered and the token counts go to stderr. Add `--json` for a structured result.
+
+Everyone who installs PerceptLoop chooses a provider and uses their own account. No key or account is built in. The default is Amazon Ergo 1.0 on Amazon Bedrock.
+
+| Provider | Install from the checkout | Credentials | Default model |
+|---|---|---|---|
+| `bedrock` (default) | `python -m pip install ".[bedrock]"` | Your AWS credentials (`aws configure`, `aws sso login`, `AWS_PROFILE`) or a Bedrock API key in `AWS_BEARER_TOKEN_BEDROCK` | `global.amazon.ergo-1.0` |
+| `anthropic` | `python -m pip install ".[anthropic]"` | `ant auth login` or `ANTHROPIC_API_KEY` | `claude-opus-5-6` |
+| `openai` | nothing extra | `PERCEPTLOOP_OPENAI_API_KEY`, or `OPENAI_API_KEY` for api.openai.com | none, pass `--model` |
+
+Choose per command with `--provider` and `--model`, or set defaults in your environment. Flags take precedence.
+
+```bash
+export PERCEPTLOOP_ASK_PROVIDER=openai    # bedrock, anthropic or openai
+export PERCEPTLOOP_OPENAI_BASE_URL=http://localhost:11434/v1
+export PERCEPTLOOP_OPENAI_MODEL=llama3.1
+```
+
+`PERCEPTLOOP_BEDROCK_MODEL` and `PERCEPTLOOP_ANTHROPIC_MODEL` replace those providers' default models in the same way.
+
+- **Bedrock.** Pass `--region` or set `AWS_REGION`, and use `--aws-profile` for a named profile. Your IAM identity needs permission to invoke the model. Ergo runs only through a cross-Region inference profile: `global.amazon.ergo-1.0` (the default) or `us.amazon.ergo-1.0` to keep processing in US Regions. The [Ergo model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html) lists zero data retention. Other Bedrock models that support the Converse API work with `--model`.
+- **Anthropic.** Sign in:
+
+  ```bash
+  ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+  ```
+
+  The default `claude-opus-5-6` needs 30-day data retention on your Anthropic organization. Under zero data retention, use `--model claude-opus-5-5`. For current Claude models, PerceptLoop turns on Anthropic's server-side refusal fallback, so another Claude model can answer if the first one declines. The stderr line names the model that answered.
+- **OpenAI-compatible.** `--base-url` accepts any server with a `/chat/completions` endpoint, such as OpenAI, OpenRouter, Google Gemini's OpenAI-compatible endpoint, or a local Ollama, vLLM or LM Studio server. `OPENAI_API_KEY` is sent only to api.openai.com. For other hosts, set `PERCEPTLOOP_OPENAI_API_KEY`. Keys are never sent over plain HTTP to a remote host. The answer length limit is the server's default unless you pass `--max-tokens`.
+
+**What is sent.** `ask` sends your question and a text extract of the retained records: labels, object and session IDs, source times, local processing times, boxes, and confidence and match scores. It never sends images, appearance descriptors or file paths, and the database contains no people. Run with `--dry-run` to print the exact request without contacting a provider. Routine sightings are summarized per object, and only the newest `--max-events` notable events (default 1,000) are included. Your provider's terms and data policies apply. Answers can be wrong, so check important ones with `perceptloop scene` or `recall`.
 
 ## Measure paced playback
 

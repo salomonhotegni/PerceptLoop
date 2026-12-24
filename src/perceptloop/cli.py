@@ -10,6 +10,7 @@ from pathlib import Path
 import cv2
 import yaml
 
+from .ask import PROVIDERS, SYSTEM, ask, choose, message, records
 from .core import POLICIES, PROFILES, settings
 from .episodes import Episodes
 from .inference import MockDetector, SSDLite, doctor
@@ -50,6 +51,45 @@ def main() -> int:
     forget = commands.add_parser("forget")
     forget.add_argument("--db", type=Path, required=True)
     forget.add_argument("--id", type=int, required=True)
+    asking = commands.add_parser(
+        "ask", help="Answer a free-form question about a memory database with a language model"
+    )
+    asking.add_argument("question", nargs="+", help="for example: where did the cup go?")
+    asking.add_argument("--db", type=Path, required=True)
+    asking.add_argument("--session", help="use only records from this session ID")
+    asking.add_argument(
+        "--provider",
+        choices=PROVIDERS,
+        help="bedrock (default), anthropic or openai for any OpenAI-compatible API; "
+        "or set PERCEPTLOOP_ASK_PROVIDER",
+    )
+    asking.add_argument(
+        "--model",
+        help="model or inference profile ID (defaults: bedrock global.amazon.ergo-1.0, "
+        "anthropic claude-opus-5-6)",
+    )
+    asking.add_argument("--region", help="AWS Region for bedrock (default: your AWS config)")
+    asking.add_argument("--aws-profile", help="named AWS profile for bedrock")
+    asking.add_argument(
+        "--base-url", help="OpenAI-compatible endpoint (default https://api.openai.com/v1)"
+    )
+    asking.add_argument(
+        "--max-tokens",
+        type=int,
+        help="answer limit including reasoning (default 16000, openai: server default)",
+    )
+    asking.add_argument(
+        "--max-events",
+        type=int,
+        default=1000,
+        help="most recent notable events to send (default 1000)",
+    )
+    asking.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="print what would be sent and exit without contacting a provider",
+    )
+    asking.add_argument("--json", action="store_true", help="print a JSON result")
     for command in ("run", "benchmark"):
         p = commands.add_parser(command)
         p.add_argument("--source", required=True, help="webcam or local file")
@@ -226,6 +266,52 @@ def main() -> int:
                 print(json.dumps(dict(output=str(args.html), updates=len(snapshots))))
             else:
                 print(json.dumps(snapshots, indent=2))
+            return 0
+        if args.command == "ask":
+            choice = choose(
+                args.provider,
+                args.model,
+                max_tokens=args.max_tokens,
+                region=args.region,
+                aws_profile=args.aws_profile,
+                base_url=args.base_url,
+            )
+            with closing(Episodes(args.db, readonly=True)) as store:
+                extract, stats = records(store, session=args.session, max_events=args.max_events)
+            question = " ".join(" ".join(args.question).split())
+            user = message(question, extract)
+            result = dict(
+                question=question, provider=choice.provider, model=choice.model, records=stats
+            )
+            if args.dry_run:
+                if args.json:
+                    print(
+                        json.dumps(result | dict(dry_run=True, system=SYSTEM, user=user), indent=2)
+                    )
+                else:
+                    print(f"--- system ---\n{SYSTEM}\n--- user ---\n{user}")
+                logging.info("Dry run: nothing was sent to %s", choice.provider)
+                return 0
+            reply = ask(choice, SYSTEM, user)
+            if args.json:
+                result.update(
+                    model=reply.model,
+                    answer=reply.text,
+                    stop_reason=reply.stop_reason,
+                    usage=dict(input_tokens=reply.input_tokens, output_tokens=reply.output_tokens),
+                )
+                print(json.dumps(result, indent=2))
+            else:
+                print(reply.text)
+            logging.info(
+                "%s %s: %s input and %s output tokens",
+                choice.provider,
+                reply.model,
+                reply.input_tokens,
+                reply.output_tokens,
+            )
+            if reply.stop_reason in ("max_tokens", "length"):
+                logging.warning("The answer reached the token limit and may be cut off")
             return 0
         if args.command in ("recall", "forget"):
             with closing(Episodes(args.db, readonly=args.command == "recall")) as store:

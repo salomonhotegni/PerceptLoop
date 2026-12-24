@@ -14,6 +14,14 @@ The [scene command](scene_memory.md) reads the existing SQLite v1 events in a si
 
 The memory writer tracks full-frame negative evidence in two bounded sets of active track IDs. Confirmed objects can acquire a missing event after two misses and a recovered event on a subsequent same-position observation. No missing event updates the last measured box. Long-gap matching is optional, uses existing CPU descriptors and adds stricter support, similarity and ambiguity checks.
 
+## Free-form questions
+
+The `ask` command opens one memory database read-only and builds a bounded text extract. It applies the expiry and person-label exclusions of the scene command and never selects descriptors. The extract lists sessions, up to 1,000 most recently measured objects with status, hit count and last measured box, the latest update with at least two measured objects and the image-plane relations of up to 16 of them, up to 24 evenly spaced measured updates and the newest notable events. Object rows summarize routine seen events. Notable events beyond `--max-events` (default 1,000, maximum 20,000) are counted and omitted. Nothing is written.
+
+One request carries a fixed system prompt that defines event semantics and caveats, then the extract and the question. `--dry-run` prints the identical request offline. Provider SDKs stay optional imports. `bedrock` calls Converse through boto3 with the caller's AWS credential chain, including Bedrock API keys, and defaults to the Ergo global cross-Region inference profile with a 16,000-token limit. `anthropic` uses the SDK credential chain and requests medium effort and the server-side refusal fallback for current Claude models. `openai` posts to any Chat Completions endpoint with the standard library. Flags take precedence over PERCEPTLOOP_* variables, then defaults. Model variables are per provider, so switching provider never sends another provider's model ID. Keys are never accepted as flags. OPENAI_API_KEY goes only to api.openai.com, and no key is sent over plain HTTP to a non-loopback host.
+
+Answers are model output, not measurements, and inherit detector, tracker and matching errors. Frame size is not stored, so positions remain pixel boxes. Clock times record processing, so offline replays compress them. Source seconds stay authoritative. Recency truncation can omit early events from a long history. Default tests use fake provider modules and run offline. Optional tests check requests against the real SDKs when they are installed.
+
 ## Optional motion compensation
 
 With `flow: true`, the tracker prepares a motion estimate before checking memory and scheduling detection. The tracker keeps one grayscale image with a maximum side of 384 pixels. A pending asynchronous snapshot shares that immutable reference and its incoming displacement. On delivery, the corrected branch computes a new displacement from the detector image to the current frame. No frame history grows with detector delay.
