@@ -1,5 +1,6 @@
 import json
 import logging
+import sys
 from collections import Counter, deque
 from collections.abc import Sequence
 from contextlib import ExitStack
@@ -18,6 +19,7 @@ from .core import Detection, Detector, Image, Settings
 from .episodes import Episodes
 from .memory import ObjectMemory
 from .monitoring import Resources
+from .narration import Narrator
 from .recovery import RecoveryPlanner
 from .scheduling import Load, Scheduler
 from .streaming import OfflineFrames, Stream
@@ -104,7 +106,9 @@ def run(
     db: Path | None = None,
     scheduler: Scheduler | None = None,
     record: Path | None = None,
+    narrate: str | Path | None = None,
 ) -> dict[str, object]:
+    """Process a source. narrate is "-" for stderr or a new text file for event lines."""
     if record is not None:
         check_record(record)
     if warmup < 0:
@@ -131,6 +135,13 @@ def run(
             stack.callback(store.close)
             memory = ObjectMemory(store, cfg)
         output = stack.enter_context(trace.open("x", encoding="utf-8")) if trace else None
+        narration = None
+        if narrate is not None:
+            narration = (
+                sys.stderr
+                if str(narrate) == "-"
+                else stack.enter_context(Path(narrate).open("x", encoding="utf-8"))
+            )
         initial_device = detector.device
         worker = (
             AsyncDetector(
@@ -187,6 +198,7 @@ def run(
             scheduler,
             worker,
             record,
+            narration,
         )
         if memory:
             result.update(
@@ -218,12 +230,19 @@ def _process(
     scheduler: Scheduler,
     worker: AsyncDetector | None,
     recording: Path | None = None,
+    narration: TextIO | None = None,
 ) -> dict[str, object]:
     tracker = (
         Tracker(max_age=max(1.0, cfg.refresh_ms / 500), flow=cfg.flow)
-        if cfg.flow or cfg.tracking or cfg.policy != "full" or memory or worker
+        if cfg.flow
+        or cfg.tracking
+        or cfg.policy != "full"
+        or memory
+        or worker
+        or narration is not None
         else None
     )
+    narrator = Narrator(narration, live=stream.live) if narration is not None else None
     if tracker and not stream.live and not 0 < stream.fps <= 1000:
         raise ValueError("Temporal policies require valid file FPS")
     reasons: Counter[str] = Counter()
@@ -398,6 +417,8 @@ def _process(
                     detections=detections,
                     load=load,
                 )
+            if narrator:
+                narrator.update(t, tracks, memory.last_events if memory else None)
             processed += 1
             now = perf_counter()
             elapsed = max(now - start, 1e-9)
@@ -527,6 +548,7 @@ def _process(
         inference_fps=inferred / duration,
         rendered_fps=rendered / duration,
         recorded=recorded,
+        narrated=narrator.lines if narrator else 0,
         latency_samples=len(samples),
         gpu=detector.memory(),
         async_inference=bool(worker),

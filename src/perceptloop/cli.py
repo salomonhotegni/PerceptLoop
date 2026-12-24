@@ -188,6 +188,13 @@ def main() -> int:
         p.add_argument(
             "--limit", type=int, default=0, help="maximum processed frames (0 unlimited)"
         )
+        p.add_argument(
+            "--narrate",
+            nargs="?",
+            const="-",
+            metavar="PATH",
+            help="describe events in plain language on stderr, or in a new text file",
+        )
         if command == "run":
             p.add_argument("--headless", action="store_true")
             p.add_argument(
@@ -310,6 +317,7 @@ def main() -> int:
             warmup=args.warmup,
             warmup_preview=args.warmup_preview,
             record=getattr(args, "record", None),
+            narrate=args.narrate,
         )
         result.update(
             config=asdict(cfg), backend=args.backend, profile=args.profile, limit=args.limit

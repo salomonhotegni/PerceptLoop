@@ -72,6 +72,24 @@ ffmpeg -i tracked.avi -c:v libx264 -pix_fmt yuv420p -movflags +faststart tracked
 
 The file must not already exist. `.avi` (MJPG) and `.mp4` (MPEG-4 Part 2) keep up with paced playback. `.webm` (VP8) plays directly in browsers but encodes slowly enough to drop frames. The optional `ffmpeg` step converts a recording to H.264 for browsers and video sites. The recording contains only processed frames, so frames dropped during capture are missing from it.
 
+## Narrate events
+
+Add `--narrate` to `run` or `benchmark` to get one plain-language line per notable event as the video plays. Lines go to stderr, or to a new text file if you give a path. The JSON result on stdout is unchanged.
+
+```bash
+python -m perceptloop run --source video.mp4 --policy memory --db desk.sqlite --narrate
+```
+
+```text
+    0.1 s  cup #1 appeared
+   47.6 s  cup #1 is missing from where it was
+   47.6 s  cup #7 appeared
+   47.7 s  cup #1 is no longer tracked
+   50.5 s  cup #1 reappeared
+```
+
+With object memory (`--db` or the memory policy), lines follow memory events and use object IDs that persist in the database: appeared, moved, missing, back where it was, reappeared, no longer tracked and identity uncertain. Without memory, `--narrate` turns on tracking and reports confirmed tracks appearing and leaving, with track IDs. Video files are stamped with the source second and live sources with the local time. The same event for the same object is not repeated within two seconds. Lines report what the detector, tracker and memory conclude. A missing or lost object may still be there, and a new ID may be an object seen before.
+
 ## Measure paced playback
 
 ```bash
