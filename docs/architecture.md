@@ -68,6 +68,10 @@ The milestone runs one source, one capture thread, one inference consumer and op
 
 `--narrate` writes one flushed line per notable event to stderr or a new text file. With object memory it follows each update's memory events and persistent object IDs. Without memory it enables tracking and reports confirmed tracks appearing and leaving. The same event for the same identity is suppressed for two seconds. Files are stamped with source seconds and live sources with local time. Narration reads existing state and changes no scheduling, tracking or memory decision. The result counts narrated lines.
 
+## Native runtime
+
+The [C++ runtime](cpp_runtime.md) in `cpp/` is separate from the Python package and is not in the wheel. `perceptloop.tracking.Tracker` stays the reference: a change to its association, lifecycle or filter must be made in `cpp/src/tracker.cpp` too, and `tests/test_cpp_tracker.py` compares the two. The C++ tracker takes an optical-flow estimate as input and does not compute one. The exported SSDLite graph excludes the image transform and non-maximum suppression, so each runtime must reproduce those steps.
+
 ## Decisions
 
 1. **Bound work at ingestion.** Live and nominal-FPS file playback evict the oldest waiting frame under pressure. Offline decoding blocks on a full queue so identical inputs can be compared. A separate completion event lets EOF drain the queue without evicting data. The driver may buffer internally. A bounded queue alone cannot guarantee a latency deadline.
