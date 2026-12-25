@@ -16,7 +16,8 @@ def binary(tmp_path_factory):
         pytest.skip("No C++ compiler")
     out = tmp_path_factory.mktemp("cpp") / "ssd-check"
     build = [compiler, "-std=c++20", "-O1", "-Wall", "-Wextra", "-Werror", "-ffp-contract=off"]
-    sources = [str(ROOT / "cpp/src/ssd.cpp"), str(ROOT / "cpp/tests/ssd_check.cpp")]
+    files = ("src/ssd.cpp", "src/tiles.cpp", "tests/ssd_check.cpp")
+    sources = [str(ROOT / "cpp" / f) for f in files]
     subprocess.run([*build, f"-I{ROOT / 'cpp/include'}", *sources, "-o", str(out)], check=True)
     return out
 
@@ -74,3 +75,90 @@ def test_postprocess_matches_reference(binary, reference, anchors, threshold):
         counts.append(len(found))
     # The largest case also reaches the limit of 300 results.
     assert max(counts) == 300 if anchors == 2500 else bool(counts[0]) == bool(anchors)
+
+
+@pytest.mark.parametrize("tiles", ["1", "4", "4,7@0.3-0.9", "3@0-0.5,3@0.5-1"])
+@pytest.mark.parametrize("shape", [(375, 1242), (370, 1224), (480, 854), (1080, 1920)])
+def test_tile_boxes_match_reference(binary, reference, shape, tiles):
+    h, w = shape
+    text = run(binary, b"", "tiles", w, h, tiles).decode()
+    found = [tuple(map(int, line.split())) for line in text.splitlines()]
+    assert found == reference.tile_boxes(shape, reference.parse_tiles(tiles))
+    assert found[0] == (0, 0, w, h)
+    # Every row reaches both sides of the frame, and neighbors overlap.
+    start = 1
+    for columns, *_ in reference.parse_tiles(tiles):
+        row = found[start : start + columns]
+        start += columns
+        assert row[0][0] == 0 and row[-1][2] == w
+        assert all(a[2] > b[0] for a, b in zip(row, row[1:], strict=False))
+
+
+@pytest.mark.parametrize(
+    "tiles", ["", "0", "2.5", "4,", "x", "4@0.5", "4@0.9-0.3", "4@0-1.5", "99"]
+)
+def test_invalid_tiles_are_rejected(binary, tiles):
+    command = [str(binary), "tiles", "640", "480", tiles]
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    assert result.returncode == 4 and "Invalid tiles" in result.stderr
+
+
+def merge(binary, shape, tiles, found):
+    lines = [
+        f"{i} {' '.join(map(str, box))} {score!r} {label}"
+        for i, rows in enumerate(found)
+        for box, label, score in rows
+    ]
+    text = run(binary, "\n".join(lines).encode(), "merge", shape[1], shape[0], tiles).decode()
+    result = []
+    for line in text.splitlines():
+        *box, score, label = line.split()
+        result.append((tuple(map(int, box)), label, float(score)))
+    return result
+
+
+def test_merge_matches_reference(binary, reference):
+    shape, tiles, counts = (375, 1242), "4,7@0.3-0.9", []
+    boxes = reference.tile_boxes(shape, reference.parse_tiles(tiles))
+    for seed in range(20):
+        rng = np.random.default_rng(seed)
+        # The same objects seen in every tile, clipped to it, with some noise.
+        centers = rng.uniform((0, 100), (1242, 330), (15, 2))
+        sizes = rng.uniform(15, 160, (15, 2))
+        found = []
+        for left, top, right, bottom in boxes:
+            rows = []
+            for k, (center, size) in enumerate(zip(centers, sizes, strict=True)):
+                noisy = np.concatenate([center - size / 2, center + size / 2]) + rng.normal(0, 4, 4)
+                low = np.clip(noisy[:2], (left, top), (right, bottom)) - (left, top)
+                high = np.clip(noisy[2:], (left, top), (right, bottom)) - (left, top)
+                if (high - low > 3).all():
+                    box = tuple(int(v) for v in np.rint(np.concatenate([low, high])))
+                    rows.append((box, "car" if k % 2 else "person", float(rng.uniform(0.2, 1))))
+            found.append(rows)
+        want = reference.merge_tiles(found, boxes, shape)
+        assert merge(binary, shape, tiles, found) == want
+        counts.append((sum(map(len, found)), len(want)))
+    assert all(0 < kept < total for total, kept in counts)
+
+
+def test_merge_rules(binary):
+    # Two half-width tiles over a 700 x 100 frame: 0 to 400 and 300 to 700.
+    def result(*found):
+        return merge(binary, (100, 700), "2", found)
+
+    full, cut = ((280, 20, 420, 60), "car", 0.6), ((280, 20, 399, 60), "car", 0.9)
+    # The left tile sees only part of the car, with a better score. The full view wins.
+    assert result([full], [cut], []) == [full]
+    # A box that ends at the edge of the frame is not cut off.
+    edge = ((0, 20, 90, 100), "car", 0.5)
+    assert result([], [edge], []) == [edge]
+    # Coordinates move to the frame, and other classes do not suppress each other.
+    person = ((100, 10, 150, 60), "person", 0.7)
+    assert result([((400, 10, 450, 60), "car", 0.8)], [], [person]) == [
+        ((400, 10, 450, 60), "car", 0.8),
+        ((400, 10, 450, 60), "person", 0.7),
+    ]
+    # A part inside a whole object is dropped even though their IoU is low.
+    whole, part = ((100, 10, 200, 90), "car", 0.9), ((110, 20, 150, 60), "car", 0.8)
+    assert result([whole], [part], []) == [whole]

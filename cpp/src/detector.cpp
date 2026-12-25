@@ -57,19 +57,26 @@ struct Detector::Impl {
           environment(ORT_LOGGING_LEVEL_WARNING, "perceptloop"),
           session(environment, model.c_str(), session_options(options)),
           labels(read_labels(session)),
-          input(ssd::kInputValues) {
-        const std::vector<std::int64_t> expected(shape.begin(), shape.end());
-        if (session.GetInputCount() != 1 || session.GetOutputCount() != 2 ||
-            session.GetInputTypeInfo(0).GetTensorTypeAndShapeInfo().GetShape() != expected) {
+          tiles(options.tiles) {
+        if (session.GetInputCount() != 1 || session.GetOutputCount() != 2) {
             throw std::runtime_error("Unexpected model inputs or outputs");
+        }
+        auto shape = session.GetInputTypeInfo(0).GetTensorTypeAndShapeInfo().GetShape();
+        const bool any_batch = !shape.empty() && shape[0] == -1;
+        if (any_batch) shape[0] = 1;
+        if (shape != std::vector<std::int64_t>{1, 3, ssd::kSize, ssd::kSize}) {
+            throw std::runtime_error("Unexpected model input shape");
+        }
+        if (!tiles.empty() && !any_batch) {
+            throw std::runtime_error("The model takes one image at a time. Export it again");
         }
     }
 
-    static constexpr std::array<std::int64_t, 4> shape{1, 3, ssd::kSize, ssd::kSize};
     float confidence;
     Ort::Env environment;
     Ort::Session session;
     std::vector<std::string> labels;
+    std::vector<TileRow> tiles;
     std::vector<float> input;
     Ort::MemoryInfo memory = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
     StageTimes times;
@@ -86,12 +93,24 @@ const StageTimes& Detector::times() const { return impl_->times; }
 std::vector<Detection> Detector::detect(const ImageView& image) {
     auto& m = *impl_;
     auto start = Clock::now();
-    ssd::preprocess(image, m.input);
+    const auto tiles = tile_boxes(image.width, image.height, m.tiles);
+    m.input.resize(tiles.size() * ssd::kInputValues);
+    for (std::size_t i = 0; i < tiles.size(); ++i) {
+        const auto& t = tiles[i];
+        const std::size_t offset = static_cast<std::size_t>(t.top) * image.stride +
+                                   static_cast<std::size_t>(t.left) * 3;
+        const auto width = static_cast<int>(t.right - t.left);
+        const auto height = static_cast<int>(t.bottom - t.top);
+        ssd::preprocess({image.data ? image.data + offset : nullptr, width, height, image.stride},
+                        std::span(m.input).subspan(i * ssd::kInputValues, ssd::kInputValues));
+    }
     m.times.preprocess_ms = since(start);
 
     start = Clock::now();
+    const std::array<std::int64_t, 4> shape{static_cast<std::int64_t>(tiles.size()), 3, ssd::kSize,
+                                            ssd::kSize};
     const auto tensor = Ort::Value::CreateTensor<float>(m.memory, m.input.data(), m.input.size(),
-                                                        m.shape.data(), m.shape.size());
+                                                        shape.data(), shape.size());
     constexpr std::array<const char*, 1> inputs{"image"};
     constexpr std::array<const char*, 2> outputs{"scores", "boxes"};
     const auto result = m.session.Run(Ort::RunOptions{nullptr}, inputs.data(), &tensor, 1,
@@ -99,15 +118,23 @@ std::vector<Detection> Detector::detect(const ImageView& image) {
     m.times.inference_ms = since(start);
 
     start = Clock::now();
-    const auto values = [](const Ort::Value& v) {
-        return std::span<const float>(v.GetTensorData<float>(),
-                                      v.GetTensorTypeAndShapeInfo().GetElementCount());
+    const auto values = [&](const Ort::Value& v, std::size_t tile) {
+        const std::size_t size = v.GetTensorTypeAndShapeInfo().GetElementCount() / tiles.size();
+        return std::span<const float>(v.GetTensorData<float>() + tile * size, size);
     };
-    std::vector<Detection> detections;
-    for (const auto& c : ssd::postprocess(values(result[0]), values(result[1]), m.labels.size(),
-                                          image.width, image.height, m.confidence)) {
-        detections.push_back({c.box, m.labels[static_cast<std::size_t>(c.label)], c.score});
+    std::vector<std::vector<Detection>> found(tiles.size());
+    for (std::size_t i = 0; i < tiles.size(); ++i) {
+        const auto& t = tiles[i];
+        const auto width = static_cast<int>(t.right - t.left);
+        const auto height = static_cast<int>(t.bottom - t.top);
+        for (const auto& c : ssd::postprocess(values(result[0], i), values(result[1], i),
+                                              m.labels.size(), width, height, m.confidence)) {
+            found[i].push_back({c.box, m.labels[static_cast<std::size_t>(c.label)], c.score});
+        }
     }
+    auto detections = m.tiles.empty()
+                          ? std::move(found.front())
+                          : merge_tiles(found, tiles, image.width, image.height);
     m.times.postprocess_ms = since(start);
     return detections;
 }

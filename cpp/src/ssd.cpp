@@ -59,20 +59,39 @@ void preprocess(const ImageView& image, std::span<float> out) {
     if (out.size() != kInputValues) throw std::invalid_argument("Wrong input buffer size");
     const auto columns = samples(image.width), rows = samples(image.height);
     constexpr std::size_t plane = std::size_t{kSize} * kSize;
-    for (int y = 0; y < kSize; ++y) {
-        const auto& r = rows[y];
-        const auto* top = image.data + static_cast<std::size_t>(r.low) * image.stride;
-        const auto* bottom = image.data + static_cast<std::size_t>(r.high) * image.stride;
+    // Interpolate each source row once. Neighboring output rows often share one.
+    std::array<std::vector<float>, 2> cache{std::vector<float>(3 * kSize),
+                                            std::vector<float>(3 * kSize)};
+    std::array<int, 2> cached{-1, -1};
+    const auto load = [&](int row, int slot) {
+        if (cached[slot] == row) return;
+        cached[slot] = row;
+        const auto* pixels = image.data + static_cast<std::size_t>(row) * image.stride;
+        float* red = cache[slot].data();
         for (int x = 0; x < kSize; ++x) {
             const auto& c = columns[x];
+            const auto *low = pixels + c.low * 3, *high = pixels + c.high * 3;
             for (int channel = 0; channel < 3; ++channel) {
-                const auto mix = [&](const std::uint8_t* row) {
-                    const float a = row[c.low * 3 + channel], b = row[c.high * 3 + channel];
-                    return a + (b - a) * c.weight;
-                };
-                const float a = mix(top), b = mix(bottom);
-                const float value = a + (b - a) * r.weight;
-                out[(2 - channel) * plane + y * kSize + x] = value / 127.5f - 1.0f;
+                const float a = low[channel], b = high[channel];
+                red[(2 - channel) * kSize + x] = a + (b - a) * c.weight;
+            }
+        }
+    };
+    for (int y = 0; y < kSize; ++y) {
+        const auto& r = rows[y];
+        if (cached[1] == r.low) {
+            std::swap(cache[0], cache[1]);
+            std::swap(cached[0], cached[1]);
+        }
+        load(r.low, 0);
+        load(r.high, 1);
+        for (std::size_t channel = 0; channel < 3; ++channel) {
+            const float* top = cache[0].data() + channel * kSize;
+            const float* bottom = cache[1].data() + channel * kSize;
+            float* target = out.data() + channel * plane + static_cast<std::size_t>(y) * kSize;
+            for (int x = 0; x < kSize; ++x) {
+                const float value = top[x] + (bottom[x] - top[x]) * r.weight;
+                target[x] = value / 127.5f - 1.0f;
             }
         }
     }

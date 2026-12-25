@@ -30,7 +30,7 @@ if(PERCEPTLOOP_DETECTOR)
   find_library(ONNXRUNTIME_LIBRARY onnxruntime REQUIRED)
   find_package(OpenCV REQUIRED COMPONENTS core imgcodecs videoio)
 
-  add_library(perceptloop_detector src/ssd.cpp src/detector.cpp)
+  add_library(perceptloop_detector src/ssd.cpp src/tiles.cpp src/detector.cpp)
   target_include_directories(perceptloop_detector SYSTEM PRIVATE ${ONNXRUNTIME_INCLUDE_DIR})
   target_link_libraries(perceptloop_detector PUBLIC perceptloop_tracker
                                              PRIVATE ${ONNXRUNTIME_LIBRARY})

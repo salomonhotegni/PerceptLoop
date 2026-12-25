@@ -43,3 +43,59 @@ def postprocess(scores: np.ndarray, boxes: np.ndarray, shape: tuple[int, int], t
     rows.sort(key=lambda r: -r[0])
     scale = np.array([shape[1], shape[0]] * 2, dtype=np.float32) / SIZE
     return [(tuple(np.rint(b * scale).astype(int).tolist()), c, s) for s, c, b in rows[:TOP_K]]
+
+
+def parse_tiles(text: str) -> list[tuple[int, float, float]]:
+    """Rows such as "4,7@0.3-0.9" as columns, top and bottom."""
+    rows = []
+    for part in text.split(","):
+        columns, _, band = part.partition("@")
+        top, bottom = map(float, band.split("-")) if band else (0.0, 1.0)
+        rows.append((int(columns), top, bottom))
+    return rows
+
+
+def tile_boxes(shape: tuple[int, int], rows: list[tuple[int, float, float]]) -> list[tuple]:
+    """The full frame, then each row of tiles. Neighbors overlap by a quarter of their width."""
+    h, w = shape
+
+    def nearest(x: float) -> int:
+        return int(np.floor(x + 0.5))
+
+    result = [(0, 0, w, h)]
+    for columns, top, bottom in rows:
+        size = w / (1 + (columns - 1) * 0.75)
+        for i in range(columns):
+            left = i * size * 0.75
+            box = nearest(left), nearest(top * h), min(w, nearest(left + size)), nearest(bottom * h)
+            result.append(box)
+    return result
+
+
+def merge_tiles(found: list[list[tuple]], tiles: list[tuple], shape: tuple[int, int]) -> list:
+    """Move (box, label, score) rows to frame coordinates and drop cut-off or repeated boxes."""
+    h, w = shape
+    rows = []
+    for tile, results in zip(tiles, found, strict=True):
+        left, top, right, bottom = tile
+        x, y = 0.02 * (right - left), 0.02 * (bottom - top)
+        for (a, b, c, d), label, score in results:
+            inside = (left == 0 or a > x) and (top == 0 or b > y)
+            inside &= right == w or c < right - left - x
+            inside &= bottom == h or d < bottom - top - y
+            if inside:
+                rows.append(((a + left, b + top, c + left, d + top), label, score))
+    rows.sort(key=lambda r: -r[2])
+    kept: list = []
+    for row in rows:
+        (a, b, c, d), label, _ = row
+        for (p, q, r, s), other, _ in kept:
+            width, height = min(c, r) - max(a, p), min(d, s) - max(b, q)
+            if label != other or width <= 0 or height <= 0:
+                continue
+            shared, one, two = width * height, (c - a) * (d - b), (r - p) * (s - q)
+            if shared > 0.55 * (one + two - shared) or shared > 0.6 * min(one, two):
+                break
+        else:
+            kept.append(row)
+    return kept

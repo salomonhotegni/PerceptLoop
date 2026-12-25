@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "perceptloop/ssd.hpp"
+#include "perceptloop/tiles.hpp"
 
 namespace perceptloop {
 
@@ -14,10 +15,11 @@ struct DetectorOptions {
     std::string device = "cpu";  // cpu or cuda. An unavailable device is an error
     float confidence = 0.4f;
     int threads = 0;  // CPU threads for the model. 0 lets ONNX Runtime choose
+    std::vector<TileRow> tiles;  // also run on these tiles, in one batch with the full frame
 };
 
 struct StageTimes {
-    double preprocess_ms = 0, inference_ms = 0, postprocess_ms = 0;
+    double preprocess_ms = 0, inference_ms = 0, postprocess_ms = 0;  // sums over all tiles
 };
 
 class Detector {

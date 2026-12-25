@@ -2,9 +2,9 @@
 
 `detect` runs a detector once per sequence at a low threshold and saves every detection. With
 --labels it saves the labelled boxes instead, to score the tracker with a perfect detector.
-`score` filters and tracks those detections with perceptloop-track, then scores them. It
-chooses the threshold and output rule on TUNE and reports them on TEST, the train and
-validation split of KITTI MOTS. Run `score` in the scripts/eval-requirements.txt environment.
+`score` filters and tracks those detections with perceptloop-track, then scores them. For each
+detector it chooses the threshold and output rule on TUNE and reports them on TEST, the train
+and validation split of KITTI MOTS. Run `score` in the scripts/eval-requirements.txt environment.
 """
 
 import argparse
@@ -14,7 +14,7 @@ import struct
 import subprocess
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from itertools import product
 from pathlib import Path
 
@@ -338,6 +338,7 @@ def detect(args: argparse.Namespace) -> None:
             command = [str(args.runner), "--model", str(args.model), "--source", str(source)]
         command += ["--device", args.device, "--confidence", str(args.confidence)]
         command += ["--threads", "4", "--detections", str(out / f"{seq}.txt")]
+        command += ["--tiles", args.tiles] if args.tiles else []
         subprocess.run(command, stdout=subprocess.DEVNULL, check=True)
 
     with ThreadPoolExecutor(args.jobs) as pool:
@@ -407,19 +408,15 @@ def score(args: argparse.Namespace) -> None:
                 for c, r in grouped.items()
             }
 
-        chosen = None
         for arm in args.arms:
             for seq, n in lengths.items():
                 got = len(read_detections(args.output / arm / f"detections/{seq}.txt"))
                 if got != n:
                     raise SystemExit(f"{arm} covers {got} of {n} frames in {seq}")
-            row: dict = {}
-            if chosen is None:
-                grid = [Config(c, r) for c, r in product(THRESHOLDS, RULES)]
-                tuned = evaluate(arm, grid, TUNE)
-                chosen = max(grid, key=lambda c: tuned[c]["mean_HOTA"])
-                report["chosen"] = asdict(chosen)
-                row["tuning"] = {c.name: r for c, r in tuned.items()}
+            grid = [Config(c, r) for c, r in product(THRESHOLDS, RULES)]
+            tuned = evaluate(arm, grid, TUNE)
+            chosen = max(grid, key=lambda c: tuned[c]["mean_HOTA"])
+            row: dict = {"chosen": chosen.name, "tuning": {c.name: r for c, r in tuned.items()}}
             tests = [Config(), chosen]
             for n in args.intervals:
                 tests += [Config(interval=n), Config(chosen.confidence, chosen.rule, n)]
@@ -432,7 +429,7 @@ def score(args: argparse.Namespace) -> None:
             report["arms"][arm] = row
     with (args.output / "results.json").open("x") as f:
         json.dump(report, f, indent=2)
-    print(json.dumps({"chosen": report["chosen"], "results": str(args.output / "results.json")}))
+    print(json.dumps({arm: row["chosen"] for arm, row in report["arms"].items()}, indent=2))
 
 
 def main() -> None:
@@ -447,6 +444,7 @@ def main() -> None:
     source = p.add_mutually_exclusive_group()
     source.add_argument("--torch-python", type=Path, help="run PyTorch with this interpreter")
     source.add_argument("--labels", action="store_true", help="save the labels as detections")
+    p.add_argument("--tiles", default="", help="as for perceptloop-run")
     p.add_argument("--device", default="cuda", choices=("cpu", "cuda"))
     p.add_argument("--confidence", type=float, default=0.05)
     p.add_argument("--jobs", type=int, default=4, help="sequences to run at once")
@@ -454,7 +452,7 @@ def main() -> None:
     p = commands.add_parser("score", help="tune, track and score saved detections")
     p.add_argument("data", type=Path, help="folder that contains training/label_02")
     p.add_argument("output", type=Path)
-    p.add_argument("arms", nargs="+", help="names given to detect. The first is used for tuning")
+    p.add_argument("arms", nargs="+", help="names given to detect")
     p.add_argument("--tracker", type=Path, default=Path("cpp/build/perceptloop-track"))
     p.add_argument("--intervals", type=int, nargs="*", default=[2, 3, 5])
     p.add_argument("--jobs", type=int, default=min(24, os.cpu_count() or 1))

@@ -25,11 +25,11 @@ The script exports the model, then compares its detections with TorchVision's on
 
 | Tensor | Shape | Contents |
 |---|---|---|
-| `image` (input) | 1 × 3 × 320 × 320 | RGB, `x / 127.5 - 1`, resized with half-pixel bilinear sampling and no antialiasing |
-| `scores` | 1 × 3234 × 91 | Class probabilities. Class 0 is background |
-| `boxes` | 1 × 3234 × 4 | Left, top, right, bottom in 320-pixel coordinates, before clipping |
+| `image` (input) | N × 3 × 320 × 320 | RGB, `x / 127.5 - 1`, resized with half-pixel bilinear sampling and no antialiasing |
+| `scores` | N × 3234 × 91 | Class probabilities. Class 0 is background |
+| `boxes` | N × 3234 × 4 | Left, top, right, bottom in 320-pixel coordinates, before clipping |
 
-The file also stores the class names, which the C++ detector reads. The caller resizes the image and filters the output: clip boxes to 0–320, keep the best 300 scores per class above the threshold, apply per-class non-maximum suppression at IoU 0.55, keep the best 300 overall, then scale to the original frame and round. `scripts/ssd_reference.py` is the reference for this, and `cpp/src/ssd.cpp` is the C++ version.
+N is any batch size. The file also stores the class names, which the C++ detector reads. The caller resizes the image and filters the output: clip boxes to 0–320, keep the best 300 scores per class above the threshold, apply per-class non-maximum suppression at IoU 0.55, keep the best 300 overall, then scale to the original frame and round. `scripts/ssd_reference.py` is the reference for this, and `cpp/src/ssd.cpp` is the C++ version.
 
 ## Build the tracker
 
@@ -77,7 +77,11 @@ cpp/build/perceptloop-run --model .cache/onnx/ssdlite320.onnx --source video.mp4
   --device cuda --interval 3 --tracks tracks.txt
 ```
 
-The source is a video or a folder of `.jpg` or `.png` images in name order. `--interval N` runs the detector on every Nth frame. `--tracks` writes the output format above, and `--detections` writes a file that `perceptloop-track` can read. Neither file may exist already. A summary with timings goes to standard output. With `--device cuda`, a missing GPU or library is an error: unlike the Python detector, this one never falls back to the CPU.
+The source is a video or a folder of `.jpg` or `.png` images in name order. `--interval N` runs the detector on every Nth frame. `--tracks` writes the output format above, and `--detections` writes a file that `perceptloop-track` can read. Neither file may exist already. A summary with timings goes to standard output.
+
+Small objects in wide frames are easier to find with `--tiles`, which also runs the network on overlapping parts of the frame, in the same batch. `--tiles 4,7@0.3-0.9` means four full-height tiles, then seven smaller ones between 30% and 90% of the height. The whole frame is always included. On [KITTI](kitti.md) this raised mean HOTA from 12.6 to 49.0, with detection taking 10.3 ms instead of 2.3 ms on the A100.
+
+With `--device cuda`, a missing GPU or library is an error: unlike the Python detector, this one never falls back to the CPU.
 
 To use the detector in another program, link `perceptloop_detector` and include `perceptloop/detector.hpp`. It takes 8-bit BGR pixels and does not depend on OpenCV.
 
@@ -124,5 +128,7 @@ Median time from a decoded frame to final boxes, FP32, batch one. The ranges cov
 | CPU, 8 threads | 22.1–30.3 ms | | 6.4–7.4 ms |
 
 On the A100, the network itself takes about 3.4 ms of PyTorch's 12.5 ms per call. Most of the rest is TorchVision's image transform, anchor generation and per-class filtering, which run as many small GPU operations. The C++ version bakes the anchors into the graph and does the other steps on the CPU in about 1 ms. Much of the gain therefore comes from this split, and a Python program built the same way could get part of it.
+
+The C++ image transform has since become about twice as fast with identical output. On three KITTI sequences the whole C++ call now takes 2.3 ms on the A100. The table has not been measured again.
 
 Raw results: `runs/cpp-detector-20261224/`, which is not in the repository.

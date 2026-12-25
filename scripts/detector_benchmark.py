@@ -19,6 +19,7 @@ from pathlib import Path
 from time import perf_counter
 
 import numpy as np
+from ssd_reference import merge_tiles, parse_tiles, tile_boxes
 from tracker_parity import frames
 
 
@@ -36,19 +37,29 @@ def worker(args: argparse.Namespace) -> None:
     )
     if detector.device != args.device:
         raise SystemExit(f"{args.device} is not available")
+
+    def predict(image: np.ndarray) -> list[tuple]:
+        rows = parse_tiles(args.tiles) if args.tiles else []
+        tiles = tile_boxes(image.shape[:2], rows)
+        found = [
+            [(d.box, d.label, d.confidence) for d in detector.predict(image[t:b, x:r])]
+            for x, t, r, b in tiles
+        ]
+        return merge_tiles(found, tiles, image.shape[:2]) if rows else found[0]
+
     times, lines = [], []
     for i, image in enumerate(frames(args.sources[0])):
         if args.limit and i >= args.limit:
             break
         if i == 0:
             for _ in range(args.warmup):
-                detector.predict(image)
+                predict(image)
         start = perf_counter()
-        found = detector.predict(image)
+        found = predict(image)
         times.append((perf_counter() - start) * 1000)
         lines.append("frame 0 detect")
-        for d in found:
-            lines.append(f"det {' '.join(map(str, d.box))} {d.confidence!r} {d.label}")
+        for box, label, score in found:
+            lines.append(f"det {' '.join(map(str, box))} {score!r} {label}")
     args.detections.write_text("\n".join(lines) + "\n", encoding="utf-8")
     p50, p95, p99 = np.percentile(times, [50, 95, 99])
     print(json.dumps({"detector_ms": {"mean": np.mean(times), "p50": p50, "p95": p95, "p99": p99}}))
@@ -90,6 +101,7 @@ def main() -> None:
     parser.add_argument("--device", default="cpu", choices=("cpu", "cuda"))
     parser.add_argument("--confidence", type=float, default=0.4)
     parser.add_argument("--threads", type=int, default=0, help="CPU threads for every arm")
+    parser.add_argument("--tiles", default="", help="as for perceptloop-run")
     parser.add_argument("--limit", type=int, default=0, help="stop after N frames per source")
     parser.add_argument("--warmup", type=int, default=5)
     parser.add_argument("--max-box-px", type=int, default=1)
@@ -105,6 +117,7 @@ def main() -> None:
     shared = ["--device", args.device, "--confidence", str(args.confidence)]
     shared += ["--threads", str(args.threads), "--limit", str(args.limit)]
     shared += ["--warmup", str(args.warmup)]
+    shared += ["--tiles", args.tiles] if args.tiles else []
     report, failed = {}, False
     for source in args.sources:
         rows: dict[str, list] = {arm: [] for arm in arms}

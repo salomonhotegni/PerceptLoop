@@ -1,9 +1,11 @@
-// Exposes ssd.cpp to tests/test_cpp_detector.py. Raw values arrive on standard input.
+// Exposes ssd.cpp and tiles.cpp to tests/test_cpp_detector.py. Raw values arrive on standard input.
 #include <cstdlib>
 #include <iostream>
+#include <stdexcept>
 #include <string>
 
 #include "perceptloop/ssd.hpp"
+#include "perceptloop/tiles.hpp"
 
 using namespace perceptloop;
 
@@ -37,6 +39,34 @@ int main(int argc, char** argv) {
                                               std::atoi(argv[5]), std::strtof(argv[6], nullptr))) {
             std::cout << c.box.left << ' ' << c.box.top << ' ' << c.box.right << ' ' << c.box.bottom
                       << ' ' << c.label << ' ' << c.score << '\n';
+        }
+        return 0;
+    }
+    if ((mode == "tiles" || mode == "merge") && argc == 5) {
+        const int width = std::atoi(argv[2]), height = std::atoi(argv[3]);
+        std::vector<Box> tiles;
+        try {
+            tiles = tile_boxes(width, height, parse_tiles(argv[4]));
+        } catch (const std::invalid_argument& error) {
+            std::cerr << error.what() << '\n';
+            return 4;
+        }
+        if (mode == "tiles") {
+            for (const auto& t : tiles) {
+                std::cout << t.left << ' ' << t.top << ' ' << t.right << ' ' << t.bottom << '\n';
+            }
+            return 0;
+        }
+        std::vector<std::vector<Detection>> found(tiles.size());
+        std::size_t tile = 0;
+        for (Detection d; std::cin >> tile >> d.box.left >> d.box.top >> d.box.right >>
+                          d.box.bottom >> d.confidence >> d.label;) {
+            found.at(tile).push_back(d);
+        }
+        std::cout.precision(17);
+        for (const auto& d : merge_tiles(found, tiles, width, height)) {
+            std::cout << d.box.left << ' ' << d.box.top << ' ' << d.box.right << ' ' << d.box.bottom
+                      << ' ' << d.confidence << ' ' << d.label << '\n';
         }
         return 0;
     }

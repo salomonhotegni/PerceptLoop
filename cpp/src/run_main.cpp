@@ -30,7 +30,7 @@ struct Options {
 constexpr const char* kUsage =
     "perceptloop-run --model FILE --source VIDEO_OR_FOLDER [--device cpu|cuda]\n"
     "  [--confidence 0.4] [--interval 1] [--fps 30] [--limit 0] [--warmup 3] [--threads 0]\n"
-    "  [--detections NEW_FILE] [--tracks NEW_FILE]\n";
+    "  [--tiles 4,7@0.3-0.9] [--detections NEW_FILE] [--tracks NEW_FILE]\n";
 
 Options parse(int argc, char** argv) {
     Options o;
@@ -52,6 +52,7 @@ Options parse(int argc, char** argv) {
         else if (name == "--device") o.detector.device = value;
         else if (name == "--confidence") o.detector.confidence = std::stof(value);
         else if (name == "--threads") o.detector.threads = static_cast<int>(count(0));
+        else if (name == "--tiles") o.detector.tiles = parse_tiles(value);
         else if (name == "--fps") o.fps = std::stod(value);
         else if (name == "--interval") o.interval = count(1);
         else if (name == "--limit") o.limit = count(0);

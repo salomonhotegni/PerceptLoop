@@ -1,6 +1,6 @@
 """Export SSDLite320 to ONNX and check its detections against TorchVision.
 
-The graph takes a normalized 1x3x320x320 image and returns class scores and boxes in
+The graph takes a batch of normalized 3x320x320 images and returns class scores and boxes in
 320-pixel coordinates for every anchor. Resizing and non-maximum suppression stay outside
 it, so the same file suits ONNX Runtime and TensorRT.
 """
@@ -35,8 +35,19 @@ class Core(nn.Module):
 
     def forward(self, image: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         out = self.head(list(self.backbone(image).values()))
-        boxes = self.coder.decode_single(out["bbox_regression"][0], self.anchors)
-        return out["cls_logits"].softmax(-1), boxes[None]
+        return out["cls_logits"].softmax(-1), self.decode(out["bbox_regression"])
+
+    def decode(self, codes: torch.Tensor) -> torch.Tensor:
+        """BoxCoder.decode_single for a batch that shares its anchors."""
+        low, high = self.anchors[:, :2], self.anchors[:, 2:]
+        size = high - low
+        center = low + 0.5 * size
+        weights = codes.new_tensor(self.coder.weights)
+        shift = codes[..., :2] / weights[:2]
+        scale = torch.clamp(codes[..., 2:] / weights[2:], max=self.coder.bbox_xform_clip)
+        middle = shift * size + center
+        half = torch.exp(scale) * size * 0.5
+        return torch.cat((middle - half, middle + half), dim=-1)
 
 
 def match(reference: list, candidate: list) -> dict:
@@ -56,6 +67,30 @@ def match(reference: list, candidate: list) -> dict:
     return {"box_px": box_error, "score": score_error, "unmatched": unmatched}
 
 
+def free_batch(graph) -> None:
+    """Accept any batch size in a graph traced with one image.
+
+    Exporting with dynamic axes instead adds shape arithmetic, which runs on the CPU.
+    """
+    from onnx import numpy_helper
+
+    constants = {t.name: t for t in graph.graph.initializer}
+    for node in graph.graph.node:
+        if node.op_type == "Constant":
+            constants[node.output[0]] = node.attribute[0].t
+    for node in graph.graph.node:
+        if node.op_type == "Reshape":
+            tensor = constants[node.input[1]]
+            shape = numpy_helper.to_array(tensor).copy()
+            if shape[0] not in (0, 1):
+                raise ValueError(f"{node.name} does not keep the batch dimension")
+            shape[0] = 0  # copy the size from the input
+            tensor.CopyFrom(numpy_helper.from_array(shape, tensor.name))
+    for value in (*graph.graph.input, *graph.graph.output):
+        value.type.tensor_type.shape.dim[0].dim_param = "batch"
+    del graph.graph.value_info[:]
+
+
 def export(core: Core, labels: list[str], path: Path) -> None:
     import onnx
 
@@ -70,6 +105,7 @@ def export(core: Core, labels: list[str], path: Path) -> None:
         dynamo=False,
     )
     graph = onnx.load(str(path))
+    free_batch(graph)
     for key, value in {
         "source": "torchvision SSDLite320_MobileNet_V3_Large_Weights.COCO_V1",
         "input": "RGB, x / 127.5 - 1, bilinear 320x320, NCHW float32",
