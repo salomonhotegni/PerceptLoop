@@ -1,4 +1,5 @@
-// SSDLite on ONNX Runtime, for the file written by scripts/export_onnx.py.
+// SSDLite or YOLOX on ONNX Runtime, for the files written by scripts/export_onnx.py and
+// scripts/prepare_yolox.py. The file says which one it is.
 #pragma once
 
 #include <filesystem>
@@ -6,7 +7,7 @@
 #include <string>
 #include <vector>
 
-#include "perceptloop/ssd.hpp"
+#include "perceptloop/image.hpp"
 #include "perceptloop/tiles.hpp"
 
 namespace perceptloop {
@@ -15,6 +16,7 @@ struct DetectorOptions {
     std::string device = "cpu";  // cpu or cuda. An unavailable device is an error
     float confidence = 0.4f;
     int threads = 0;  // CPU threads for the model. 0 lets ONNX Runtime choose
+    int input_width = 0, input_height = 0;  // YOLOX only, multiples of 32. 0 means 640
     std::vector<TileRow> tiles;  // also run on these tiles, in one batch with the full frame
 };
 

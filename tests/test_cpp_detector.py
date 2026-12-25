@@ -16,7 +16,7 @@ def binary(tmp_path_factory):
         pytest.skip("No C++ compiler")
     out = tmp_path_factory.mktemp("cpp") / "ssd-check"
     build = [compiler, "-std=c++20", "-O1", "-Wall", "-Wextra", "-Werror", "-ffp-contract=off"]
-    files = ("src/ssd.cpp", "src/tiles.cpp", "tests/ssd_check.cpp")
+    files = ("src/ssd.cpp", "src/yolox.cpp", "src/tiles.cpp", "tests/ssd_check.cpp")
     sources = [str(ROOT / "cpp" / f) for f in files]
     subprocess.run([*build, f"-I{ROOT / 'cpp/include'}", *sources, "-o", str(out)], check=True)
     return out
@@ -28,6 +28,14 @@ def reference(monkeypatch):
     import ssd_reference
 
     return ssd_reference
+
+
+@pytest.fixture
+def yolox(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    import yolox_reference
+
+    return yolox_reference
 
 
 def run(binary, data, *args):
@@ -162,3 +170,38 @@ def test_merge_rules(binary):
     # A part inside a whole object is dropped even though their IoU is low.
     whole, part = ((100, 10, 200, 90), "car", 0.9), ((110, 20, 150, 60), "car", 0.8)
     assert result([whole], [part], []) == [whole]
+
+
+@pytest.mark.parametrize("shape", [(375, 1242), (640, 640), (480, 854), (90, 60), (1, 1)])
+@pytest.mark.parametrize("size", [(384, 1248), (640, 640), (224, 640)])
+def test_yolox_preprocess_matches_reference(binary, yolox, shape, size):
+    image = np.random.default_rng(1).integers(0, 256, (*shape, 3), dtype=np.uint8)
+    args = (shape[1], shape[0], size[1], size[0])
+    out = np.frombuffer(run(binary, image.tobytes(), "yolox-preprocess", *args), np.float32)
+    want = yolox.preprocess(image, size)
+    # float32 sampling positions near 1242 are exact to about 0.0001 px, times up to 255 per px.
+    assert np.abs(out.reshape(want.shape) - want).max() < 0.05
+
+
+@pytest.mark.parametrize("threshold", [0.4, 0.05])
+@pytest.mark.parametrize("size, shape", [((384, 1248), (375, 1242)), ((224, 640), (480, 854))])
+def test_yolox_postprocess_matches_reference(binary, yolox, size, shape, threshold):
+    count = sum(size[0] // s * (size[1] // s) for s in (8, 16, 32))
+    for seed in range(5):
+        rng = np.random.default_rng(seed)
+        output = rng.uniform(0, 1, (count, 8)).astype(np.float32)
+        output[:, 2:4] = rng.normal(1, 0.7, (count, 2))
+        output[:, 4] *= rng.uniform(0, 1, count) < 0.1
+        args = (3, size[1], size[0], shape[1], shape[0], threshold)
+        text = run(binary, output.tobytes(), "yolox-postprocess", *args).decode()
+        found = []
+        for line in text.splitlines():
+            *box, label, score = line.split()
+            found.append((tuple(map(int, box)), int(label), np.float32(score)))
+        want = yolox.postprocess(output, size, shape, threshold)
+        assert found and found == [(b, c, np.float32(s)) for b, c, s in want]
+
+
+def test_yolox_rejects_other_sizes(binary):
+    command = [str(binary), "yolox-postprocess", "3", "1242", "375", "1242", "375", "0.4"]
+    assert subprocess.run(command, input=b"", capture_output=True, check=False).returncode != 0

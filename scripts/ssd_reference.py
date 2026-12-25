@@ -16,7 +16,7 @@ def preprocess(image: Image) -> np.ndarray:
     return rgb.transpose(2, 0, 1)[None]
 
 
-def suppress(boxes: np.ndarray, scores: np.ndarray) -> list[int]:
+def suppress(boxes: np.ndarray, scores: np.ndarray, overlap: float = NMS_IOU) -> list[int]:
     order, keep = list(np.argsort(-scores, kind="stable")), []
     area = (boxes[:, 2] - boxes[:, 0]) * (boxes[:, 3] - boxes[:, 1])
     while order:
@@ -27,7 +27,7 @@ def suppress(boxes: np.ndarray, scores: np.ndarray) -> list[int]:
         high = np.minimum(boxes[i, 2:], boxes[rest, 2:])
         joint = np.prod(np.clip(high - low, 0, None), axis=1)
         with np.errstate(invalid="ignore"):  # Like torchvision, keep zero-area pairs (0 / 0).
-            order = list(rest[~(joint / (area[i] + area[rest] - joint) > NMS_IOU)])
+            order = list(rest[~(joint / (area[i] + area[rest] - joint) > overlap)])
     return keep
 
 

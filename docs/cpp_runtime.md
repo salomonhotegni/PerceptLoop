@@ -7,6 +7,7 @@ This work moves the detector and tracker to C++ so they can run without Python o
 | ONNX export of SSDLite320 | Done |
 | C++ tracker | Done |
 | C++ detector on ONNX Runtime, CPU and CUDA | Done |
+| YOLOX on the same runtime | Done |
 | TensorRT | Planned |
 | Evaluation on a driving dataset | [Done on KITTI](kitti.md) |
 
@@ -30,6 +31,17 @@ The script exports the model, then compares its detections with TorchVision's on
 | `boxes` | N × 3234 × 4 | Left, top, right, bottom in 320-pixel coordinates, before clipping |
 
 N is any batch size. The file also stores the class names, which the C++ detector reads. The caller resizes the image and filters the output: clip boxes to 0–320, keep the best 300 scores per class above the threshold, apply per-class non-maximum suppression at IoU 0.55, keep the best 300 overall, then scale to the original frame and round. `scripts/ssd_reference.py` is the reference for this, and `cpp/src/ssd.cpp` is the C++ version.
+
+## Prepare YOLOX
+
+YOLOX is a stronger detector and [much more accurate on KITTI](kitti.md). The official ONNX files accept one image of one size, so this script frees the batch and image size and adds the class names. It checks that the output is identical at the original size. The weights are not in this repository. They come from the [YOLOX 0.1.1rc0 release](https://github.com/Megvii-BaseDetection/YOLOX/releases/tag/0.1.1rc0) by Megvii, under Apache-2.0.
+
+```bash
+curl -L --create-dirs -o .cache/yolox/yolox_s.onnx https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_s.onnx
+.venv-onnx/bin/python scripts/prepare_yolox.py .cache/yolox/yolox_s.onnx .cache/onnx/yolox_s.onnx
+```
+
+Pass the result to `perceptloop-run --model`. `--input WIDTHxHEIGHT` sets the size of the network input, 640x640 by default. Both sides must be multiples of 32. The image keeps its aspect ratio, so choose a shape close to the video, for example `--input 1248x384` for KITTI. `scripts/yolox_reference.py` is the reference for the image transform and box decoding.
 
 ## Build the tracker
 
@@ -107,6 +119,7 @@ Results on DS4E, 24 December 2026, with g++ 14.2.0, ONNX Runtime 1.32.0 and PyTo
 | Same, threshold 0.05 | 72 DAVIS frames, 7,357 detections | Identical boxes, scores within 0.00001 |
 | C++ detector against PyTorch, both on CPU | 285 DAVIS frames and 300 frames of the synthetic demo video | Identical boxes, scores within 0.00001 |
 | C++ detector against PyTorch, both on the A100 with TF32 off | 285 DAVIS frames and 600 demo frames | Identical boxes, scores within 0.00001 |
+| C++ YOLOX against the Python reference, both on CPU, threshold 0.2 | 180 KITTI frames, YOLOX-S and YOLOX-L | Same detections, boxes within 1 px, scores within 0.0001 |
 | C++ against Python tracker, threshold 0.1, detector on every frame and every third frame | 285 DAVIS frames, 4 configurations | Every track identical |
 | C++ against Python tracker, random scenes | 3,200 scenes (the test runs 100), 3.0 million track rows | 5 boxes shifted by one pixel, all rounding ties |
 

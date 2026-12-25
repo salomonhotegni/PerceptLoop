@@ -320,9 +320,12 @@ def label_detections(truth: list[Truth]) -> list[list[tuple]]:
 
 def detect(args: argparse.Namespace) -> None:
     out = args.output / args.name / "detections"
-    out.mkdir(parents=True)
+    out.mkdir(parents=True, exist_ok=True)
+    sequences = {"tune": TUNE, "test": TEST, "all": sorted(TUNE + TEST)}[args.split]
+    if done := [s for s in sequences if (out / f"{s}.txt").exists()]:
+        raise SystemExit(f"{out} already has {', '.join(done)}")
     if args.labels:
-        for seq in TUNE + TEST:
+        for seq in sequences:
             frames = len(list((args.data / "training/image_02" / seq).glob("*.png")))
             found = label_detections(read_truth(args.data / f"training/label_02/{seq}.txt", frames))
             (out / f"{seq}.txt").write_text(stream(found, Config()))
@@ -339,10 +342,11 @@ def detect(args: argparse.Namespace) -> None:
         command += ["--device", args.device, "--confidence", str(args.confidence)]
         command += ["--threads", "4", "--detections", str(out / f"{seq}.txt")]
         command += ["--tiles", args.tiles] if args.tiles else []
+        command += ["--input", args.input] if args.input else []
         subprocess.run(command, stdout=subprocess.DEVNULL, check=True)
 
     with ThreadPoolExecutor(args.jobs) as pool:
-        list(pool.map(run, sorted(TUNE + TEST)))
+        list(pool.map(run, sequences))
 
 
 def _track(job: tuple) -> None:
@@ -409,7 +413,8 @@ def score(args: argparse.Namespace) -> None:
             }
 
         for arm in args.arms:
-            for seq, n in lengths.items():
+            for seq in TUNE if args.tune_only else lengths:
+                n = lengths[seq]
                 got = len(read_detections(args.output / arm / f"detections/{seq}.txt"))
                 if got != n:
                     raise SystemExit(f"{arm} covers {got} of {n} frames in {seq}")
@@ -417,6 +422,9 @@ def score(args: argparse.Namespace) -> None:
             tuned = evaluate(arm, grid, TUNE)
             chosen = max(grid, key=lambda c: tuned[c]["mean_HOTA"])
             row: dict = {"chosen": chosen.name, "tuning": {c.name: r for c, r in tuned.items()}}
+            report["arms"][arm] = row
+            if args.tune_only:
+                continue
             tests = [Config(), chosen]
             for n in args.intervals:
                 tests += [Config(interval=n), Config(chosen.confidence, chosen.rule, n)]
@@ -426,8 +434,7 @@ def score(args: argparse.Namespace) -> None:
             row["detection"] = pool.submit(
                 _detections, (*job, sorted({0.4, chosen.confidence}))
             ).result()
-            report["arms"][arm] = row
-    with (args.output / "results.json").open("x") as f:
+    with (args.output / ("tuning.json" if args.tune_only else "results.json")).open("x") as f:
         json.dump(report, f, indent=2)
     print(json.dumps({arm: row["chosen"] for arm, row in report["arms"].items()}, indent=2))
 
@@ -445,6 +452,8 @@ def main() -> None:
     source.add_argument("--torch-python", type=Path, help="run PyTorch with this interpreter")
     source.add_argument("--labels", action="store_true", help="save the labels as detections")
     p.add_argument("--tiles", default="", help="as for perceptloop-run")
+    p.add_argument("--input", default="", help="as for perceptloop-run")
+    p.add_argument("--split", default="all", choices=("tune", "test", "all"))
     p.add_argument("--device", default="cuda", choices=("cpu", "cuda"))
     p.add_argument("--confidence", type=float, default=0.05)
     p.add_argument("--jobs", type=int, default=4, help="sequences to run at once")
@@ -454,6 +463,7 @@ def main() -> None:
     p.add_argument("output", type=Path)
     p.add_argument("arms", nargs="+", help="names given to detect")
     p.add_argument("--tracker", type=Path, default=Path("cpp/build/perceptloop-track"))
+    p.add_argument("--tune-only", action="store_true", help="leave the TEST sequences unseen")
     p.add_argument("--intervals", type=int, nargs="*", default=[2, 3, 5])
     p.add_argument("--jobs", type=int, default=min(24, os.cpu_count() or 1))
     p.set_defaults(run=score)

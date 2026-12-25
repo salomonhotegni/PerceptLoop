@@ -2,11 +2,31 @@
 
 This measures how well PerceptLoop detects and tracks cars and pedestrians in real driving video, using the [KITTI tracking benchmark](https://www.cvlibs.net/datasets/kitti/eval_tracking.php).
 
-**Splitting each frame into tiles raises mean HOTA from 12.6 to 49.0 with the same network.** On the whole frame, SSDLite320 finds most large cars and misses almost everything small or far away. The C++ detector's `--tiles` option fixes much of that and takes 10.3 ms per frame on the A100 instead of 2.3 ms. The Python package does not have this option yet.
+**The best detector tested is YOLOX, given the whole wide frame at full resolution.** YOLOX-S scores 57.7 mean HOTA in 5.0 ms per frame on the A100, and YOLOX-L scores 59.3 in 9.5 ms. The default SSDLite320 scores 12.6 on the whole frame because it shrinks distant objects too much, or 49.0 in 10.3 ms with overlapping tiles. YOLOX and tiles are only in the C++ runtime. The Python package does not have them yet.
 
 These are results on part of KITTI's training set. They are not benchmark submissions and cannot be ranked against the KITTI leaderboard.
 
-## Results
+## Detector comparison
+
+Nine held-out sequences, 2,981 frames, C++ detector and tracker. Threshold and output rule were tuned for each detector on the other 12 sequences. Mean HOTA is the average of the two classes. The perfect detector passes KITTI's own boxes to the tracker, with default settings.
+
+| Detector | Mean HOTA | Car HOTA | Pedestrian HOTA | Car MOTA | Pedestrian MOTA | ID switches | A100 | CPU, 8 threads |
+|---|---|---|---|---|---|---|---|---|
+| SSDLite320, 12 tiles | 48.6 | 54.9 | 42.3 | 58.4 | 16.9 | 251 | 10.3 ms | 50 ms |
+| YOLOX-Tiny | 56.6 | 64.1 | 49.1 | 76.6 | 40.9 | 189 | 4.7 ms | 39 ms |
+| YOLOX-S | 57.7 | 63.7 | 51.7 | 73.2 | 49.8 | 152 | 5.0 ms | 55 ms |
+| YOLOX-M | 58.7 | 65.2 | 52.2 | 74.5 | 49.7 | 128 | 7.2 ms | 122 ms |
+| YOLOX-L | 59.3 | 66.0 | 52.6 | 76.0 | 49.6 | 142 | 9.5 ms | 231 ms |
+| Perfect detector | 88.1 | 92.0 | 84.2 | 95.9 | 92.3 | 222 | | |
+
+- **YOLOX-S is the best starting point on a GPU.** It is twice as fast as SSDLite with tiles and better on all nine sequences. The larger models add 1.0 to 1.6 points, which nine sequences are too few to call certain.
+- **Settings matter.** The YOLOX-S result uses `--confidence 0.6` and ignores tracks that are unconfirmed or were just missed. At the default threshold of 0.4 with every track kept, YOLOX-S scores 54.6, and SSDLite with tiles scores 49.0.
+- **Input size.** All YOLOX models used `--input 1248x384`, close to the size of a KITTI frame. On the tuning sequences, YOLOX-M scored 53.4 at that size, 49.8 at 640 × 224 and 53.8 at 1856 × 576.
+- **Pedestrians.** 431 of the 920 wrong pedestrian boxes from YOLOX-S are on cyclists, which KITTI labels as a separate class.
+
+YOLOX was trained on COCO, like SSDLite. Neither model has been trained on KITTI. Training on driving data would probably help, but has not been tried.
+
+## SSDLite in detail
 
 Nine held-out sequences, 2,981 frames, C++ detector on the A100, C++ tracker, confidence threshold 0.4. All values are percentages except ID switches. Higher is better, except for ID switches.
 
@@ -125,10 +145,11 @@ cd ../..
 .venv-eval/bin/python scripts/kitti_eval.py detect data/kitti runs/kitti tiles --tiles 4,7@0.3-0.9
 .venv-eval/bin/python scripts/kitti_eval.py detect data/kitti runs/kitti torch --torch-python .venv-onnx/bin/python
 .venv-eval/bin/python scripts/kitti_eval.py detect data/kitti runs/kitti labels --labels
-.venv-eval/bin/python scripts/kitti_eval.py score data/kitti runs/kitti cpp tiles torch labels
+.venv-eval/bin/python scripts/kitti_eval.py detect data/kitti runs/kitti yolox-s --model .cache/onnx/yolox_s.onnx --input 1248x384
+.venv-eval/bin/python scripts/kitti_eval.py score data/kitti runs/kitti cpp tiles yolox-s torch labels
 ```
 
-`score` writes every score to `results.json` and the tracks in KITTI's result format to `tracks/`. The numbers above are from `runs/kitti-20261225/`, which is not in the repository.
+Compare candidates with `score --tune-only` first, so that the held-out sequences stay unseen until the choice is made. `score` writes every score to `results.json` and the tracks in KITTI's result format to `tracks/`. The numbers above are from `runs/kitti-20261225/` and `runs/kitti-yolox-20261225/`, which are not in the repository.
 
 ## Citation
 
