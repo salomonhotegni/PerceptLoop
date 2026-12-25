@@ -113,7 +113,7 @@ Two hits confirm a track. A tentative track expires on its first missed detector
 
 ## Object memory
 
-The tracker exposes the matched detector measurement separately from the filtered box. Only confirmed detector measurements can enter memory. ObjectMemory handles working descriptors and class-gated association. Episodes manages SQLite transactions, session IDs, retention and retrieval. The memory policy checks the last measured regions before scheduling. See [object memory](object_memory.md) for thresholds, behavior and failure cases.
+The tracker exposes the matched detector measurement separately from the filtered box. Only confirmed detector measurements can enter memory. ObjectMemory handles working descriptors and class-gated association. `perceptloop.views` holds up to 16 appearance views per object of the running session, in process memory, bounded by `memory_capacity`. ObjectMemory uses them to match returns within `reid_seconds`. The SQLite schema and the stored 64-float descriptor are unchanged and still serve matches across sessions. For matches by views, the event similarity is the mean similarity to the three best views, not the color score. Episodes manages SQLite transactions, session IDs, retention and retrieval. The memory policy checks the last measured regions before scheduling. See [object memory](object_memory.md) for thresholds, behavior and failure cases.
 
 ## Resource controller
 

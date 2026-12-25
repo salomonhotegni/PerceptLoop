@@ -15,7 +15,8 @@ from pathlib import Path
 MODULES = """
 __init__ __main__ adaptive ask async_detector calibration cli core crop_ranker datasets
 embeddings enrollment episodes flow gallery inference memory monitoring narration pipeline
-recovery retrieval rfdetr scene scheduling statistics streaming tracking value yolox
+recovery retrieval rfdetr scene scheduling statistics streaming tracking value views
+yolox
 """.split()
 PROFILES = ("cpu", "local_4gb", "a100", "endurance")
 FILES = (

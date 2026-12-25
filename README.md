@@ -149,6 +149,8 @@ A change is narrated once it has lasted two seconds, so an object that flickers 
 
 With object memory (`--db` or the memory policy), lines use object IDs that persist in the database. Without memory, `--narrate` turns on tracking and uses track IDs. Video files are stamped with the source second and live sources with the local time. Lines report what the detector, tracker and memory conclude. An object that is no longer seen may still be there, and a new ID may be an object seen before.
 
+An object that returns within 30 seconds is recognized by its colors and keeps its ID. On [100 indoor videos](docs/indoor.md#returning-objects), with `--keep-confidence 0.1`, each object got 1.3 IDs on average with YOLOX-S and 1.4 with RF-DETR, where 1 is ideal. An object that looks much the same can be taken for the old one.
+
 ### Keep identities with a fixed camera
 
 If the camera does not move, add `--fixed-camera`. An object that comes back to the same place within 30 seconds then keeps its ID, even if the detector is unsure or its colors changed a little. So does an object that was lost for up to two seconds while it moved a short way. Do not use it with a moving camera. A similar object put in the same place can be taken for the old one.
@@ -157,7 +159,7 @@ If the camera does not move, add `--fixed-camera`. An object that comes back to 
 python -m perceptloop run --source webcam --policy memory --db desk.sqlite --narrate --keep-confidence 0.1 --fixed-camera
 ```
 
-On [100 indoor videos](docs/indoor.md#narration-and-fixed-cameras), the two-second wait cut the narration from 147 to 41 lines per minute, and `--fixed-camera` to 36. It also lowered the IDs per object from 2.0 to 1.4. [Later changes](docs/indoor.md#fewer-identities-per-object) brought that to 1.3 with YOLOX-S, and from 1.7 to 1.4 with RF-DETR.
+On [100 indoor videos](docs/indoor.md#narration-and-fixed-cameras), the two-second wait cut the narration from 147 to 41 lines per minute, and `--fixed-camera` to 36. It also lowered the IDs per object from 2.0 to 1.4. [Later changes](docs/indoor.md#returning-objects) brought that to 1.2 with YOLOX-S, and from 1.7 to 1.3 with RF-DETR.
 
 ### Keep wavering objects
 

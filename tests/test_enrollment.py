@@ -74,7 +74,9 @@ def test_age_and_confidence_gates(age, confidence):
         m = ObjectMemory(db, CFG)
         enroll(m)
         observe(m, age, (2,), confidence=confidence)
-        assert m.links[2] != 1 and not m.events["history_recovered"]
+        # After a short absence the views of this session are enough.
+        assert (m.links[2] == 1) == (age <= CFG.reid_seconds)
+        assert not m.events["history_recovered"]
 
 
 def test_expiry_duplicate_and_skipped_frames():

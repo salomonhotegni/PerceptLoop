@@ -19,6 +19,7 @@ from .gallery import Gallery
 from .retrieval import ViewCache
 from .scheduling import Load
 from .tracking import Box, Track, covered, iou
+from .views import Views, view
 
 MIN_CONFIDENCE = 0.55
 MIN_SIMILARITY = 0.90
@@ -33,17 +34,34 @@ NEAR_CLEAR = 2.0
 # Overlap at which two tracks of one class count as one object.
 DUPLICATE_IOU = 0.5
 DUPLICATE_COVER = 0.8
+# Similarity to the stored views at which a new track is taken for a lost object, the same for
+# an object lost for up to NEAR_SECONDS, and the lead it needs over the next candidate.
+VIEW_SIMILARITY = 0.8
+RECENT_SIMILARITY = 0.6
+VIEW_MARGIN = 0.02
+# Missed detections after which a track may lose its object to a new track.
+HELD_MISSES = 2
 
 
-def descriptor(image: Image, box: Box) -> np.ndarray | None:
-    """Square-root color histogram. Never retain the crop."""
+def region(image: Image, box: Box) -> Image | None:
+    """The box resized to 32x32, unless it is too small."""
     x, y, r, b = box
     patch = image[max(y, 0) : max(b, 0), max(x, 0) : max(r, 0)]
     if not patch.size or min(patch.shape[:2]) < 6:
         return None
-    small = cv2.resize(patch, (32, 32), interpolation=cv2.INTER_AREA)
+    return cv2.resize(patch, (32, 32), interpolation=cv2.INTER_AREA)
+
+
+def color(small: Image | None) -> np.ndarray | None:
+    """Square-root color histogram of a region. Never retain the crop."""
+    if small is None:
+        return None
     hist = cv2.calcHist([small], [0, 1, 2], None, [4, 4, 4], [0, 256] * 3)
     return np.sqrt(hist.ravel() / 1024).astype("<f4")
+
+
+def descriptor(image: Image, box: Box) -> np.ndarray | None:
+    return color(region(image, box))
 
 
 def area(box: Box) -> int:
@@ -78,6 +96,9 @@ class ObjectMemory:
         self.last_purge = 0.0
         self.last_events: list[dict] = []
         self.working: dict[int, tuple[Box, np.ndarray]] = {}
+        # Other appearance options and calibrated scores keep the stored descriptors instead.
+        plain = cfg.appearance == "color" and not cfg.gallery_size and not cfg.match_calibration
+        self.views = Views() if plain else None
         self.missing: set[int] = set()
         self.negative: set[int] = set()
         expected = 4 * (64 + 672 if cfg.appearance == "hybrid" else 64)
@@ -228,6 +249,40 @@ class ObjectMemory:
                 best = near[0]
         return best and best[1:]
 
+    def _returning(
+        self, t: float, track: Track, vector: np.ndarray, rows: dict[int, Row], held: dict[int, int]
+    ) -> tuple[int | None, float | None]:
+        """The lost object of this class whose stored views look most like the track.
+
+        Returns no object and a score if two different objects are about equally similar.
+        """
+        reserved = set(self.links.values()) - held.keys()
+        scores = sorted(
+            (
+                (self.views.score(oid, vector), oid, t - row["source_s"])
+                for oid, row in rows.items()
+                if row["label"] == track.label
+                and oid not in reserved
+                and oid in self.views
+                and 0 <= t - row["source_s"] <= self.cfg.reid_seconds
+            ),
+            reverse=True,
+        )
+        likely = [
+            (score, oid)
+            for score, oid, gap in scores
+            if score >= (RECENT_SIMILARITY if gap <= NEAR_SECONDS else VIEW_SIMILARITY)
+        ]
+        if not likely:
+            return None, None
+        best, oid = likely[0]
+        # Two IDs that were never seen at the same time may well be one object.
+        tied = any(
+            best - score < VIEW_MARGIN and self.views.together(oid, other)
+            for score, other, _ in scores
+        )
+        return None if tied else oid, best
+
     def _double(self, track: Track, tracks: list[Track]) -> int | None:
         """The track of this class, linked or stronger, that covers the same object."""
         for other in tracks:
@@ -294,6 +349,8 @@ class ObjectMemory:
             for r in self.store.db.execute("SELECT * FROM objects WHERE expires>?", (now,))
         }
         self.links = {tid: oid for tid, oid in self.links.items() if oid in rows}
+        if self.views:
+            self.views.keep(set(rows))
         self.missing.intersection_update(self.links)
         self.negative.intersection_update(self.links)
         features = {(d.label, d.box): d.embedding for d in detections if d.embedding}
@@ -303,6 +360,12 @@ class ObjectMemory:
             if tid in self.links and not covered(v[0], roi)
         }
         reserved = set(self.links.values())
+        # Object ID -> track that no longer sees it, so that a new track may take over.
+        held = {
+            self.links[s.id]: s.id
+            for s in tracks
+            if s.id in self.links and not s.observed and s.misses >= HELD_MISSES
+        }
         eligible = []
         distant = set()
         historical: dict[str, list[int]] = {}
@@ -323,6 +386,8 @@ class ObjectMemory:
                 if row["session"] == self.store.session
                 else now - row["last_utc"]
             )
+            if self.views and row["id"] in self.views and age <= self.cfg.reid_seconds:
+                continue  # Compared by its views instead.
             if row["id"] not in reserved and 0 <= age <= max(
                 self.cfg.reid_seconds, 3600 * self.cfg.long_reid_hours
             ):
@@ -391,17 +456,19 @@ class ObjectMemory:
                     self.doubles[s.id] = self.links[other]
                 continue
             inherited = self.doubles.pop(s.id, None)
-            color = descriptor(image, s.measurement)
-            vector = color
-            if self.cfg.appearance == "hybrid" and color is not None:
+            small = region(image, s.measurement)
+            histogram = color(small)
+            vector = histogram
+            if self.cfg.appearance == "hybrid" and histogram is not None:
                 embedding = features.get((s.label, s.measurement))
                 if not isinstance(embedding, bytes) or len(embedding) != 672 * 4:
                     vector = None
                 else:
                     vector = np.concatenate(
-                        (color * 0.35**0.5, np.frombuffer(embedding, dtype="<f4") * 0.65**0.5)
+                        (histogram * 0.35**0.5, np.frombuffer(embedding, dtype="<f4") * 0.65**0.5)
                     ).astype("<f4")
             oid = self.links.get(s.id)
+            look = view(small) if self.views and small is not None else None
             score = None
             history = None
             kind = "appeared"
@@ -430,6 +497,15 @@ class ObjectMemory:
                 proposals[oid] += 1
                 kind = "reappeared"
                 self.events["same_place"] += 1
+            elif (
+                look is not None
+                and (found := self._returning(t, s, look, rows, held))[1] is not None
+            ):
+                oid, score = found
+                kind = "uncertain"
+                if oid is not None:
+                    proposals[oid] += 1
+                    kind = "reappeared"
             elif vector is not None and s.last_confidence >= MIN_CONFIDENCE:
                 matches = sorted(
                     (
@@ -507,9 +583,9 @@ class ObjectMemory:
                         kind = "reappeared"
             else:
                 kind = "uncertain"
-            pending.append((s, vector, oid, kind, score, color, history))
+            pending.append((s, vector, oid, kind, score, histogram, history, look))
 
-        for s, vector, oid, kind, score, color, history in pending:
+        for s, vector, oid, kind, score, histogram, history, look in pending:
             was_missing = s.id in self.missing
             self.missing.discard(s.id)
             if kind == "reappeared" and proposals[oid] > 1:
@@ -572,6 +648,15 @@ class ObjectMemory:
                     "INSERT INTO match_decisions VALUES(last_insert_rowid(),:match_confidence,:match_cutoff,:match_decision)",
                     evidence,
                 )
+            if oid in held and held[oid] != s.id:
+                previous = held.pop(oid)
+                del self.links[previous]
+                self.missing.discard(previous)
+                self.negative.discard(previous)
+                self.working.pop(previous, None)
+                self.events["handovers"] += 1
+            if look is not None:
+                self.views.learn(oid, look, s.last_confidence >= MIN_CONFIDENCE)
             waited = self.waiting.pop(s.id, None)
             if waited:
                 self.events[
@@ -579,7 +664,7 @@ class ObjectMemory:
                 ] += 1
             self.links[s.id] = oid
             if feature is not None:
-                self.working[s.id] = (s.measurement, color)
+                self.working[s.id] = (s.measurement, histogram)
                 if vector is not None and kind not in ("long_return", "reappeared"):
                     self.gallery.learn(oid, vector, s.last_confidence, now)
                     if self.store.view_cache:
@@ -597,3 +682,10 @@ class ObjectMemory:
                 )
             if history and kind == "long_return":
                 self.last_events[-1].update(history)
+        if self.views:
+            seen: dict[str, set[int]] = {}
+            for s in tracks:
+                if s.observed and s.id in self.links:
+                    seen.setdefault(s.label, set()).add(self.links[s.id])
+            for oids in seen.values():
+                self.views.meet(oids)

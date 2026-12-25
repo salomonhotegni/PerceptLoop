@@ -66,12 +66,14 @@ def test_prediction_miss_and_loss(store):
 def test_fixed_camera_keeps_the_identity_of_a_place(store):
     weak = replace(TRACK, last_confidence=0.4)
     tight = replace(weak, id=2, measurement=(3, 3, 23, 19))
+    changed = GREEN.copy()
+    changed[:9] = BLUE[:9]  # Too different to be recognized by its looks.
     for fixed, kinds in ((False, ["uncertain"]), (True, ["reappeared"])):
         m = ObjectMemory(store, settings("cpu", fixed_camera=fixed))
         m.update(0, GREEN, [TRACK], True)
         first = m.links[1]
         m.update(1, GREEN, [], True)
-        m.update(2, GREEN, [tight], True)
+        m.update(5, changed, [tight], True)
         assert [e["kind"] for e in m.last_events] == kinds
         assert (m.links[2] == first) == fixed
         store.db.execute("DELETE FROM objects")
@@ -88,6 +90,7 @@ def test_fixed_camera_keeps_the_identity_of_a_place(store):
 )
 def test_fixed_camera_does_not_join_other_objects(store, image, track, t):
     m = ObjectMemory(store, settings("cpu", fixed_camera=True))
+    m.views = None  # Test the rule for places alone.
     m.update(0, GREEN, [TRACK], True)
     first = m.links[1]
     m.update(1, GREEN, [], True)
@@ -120,6 +123,7 @@ def moved(dx, tid=2, width=20, **changes):
 )
 def test_fixed_camera_follows_an_object_that_moved(store, fixed, track, t, joined):
     m = ObjectMemory(store, settings("cpu", fixed_camera=fixed))
+    m.views = None  # Test the rule for places alone.
     m.update(0, GREEN, [TRACK], True)
     first = m.links[1]
     m.update(1, GREEN, [], True)
@@ -181,14 +185,17 @@ def test_competing_claims(store):
     assert m.events["uncertain"] == 2
 
 
-@pytest.mark.parametrize("changes", [dict(label="bottle"), dict(last_confidence=0.46)])
-def test_class_and_confidence_gates(store, changes):
-    m = ObjectMemory(store, settings("cpu"))
+@pytest.mark.parametrize("options", [dict(), dict(gallery_size=2)])
+def test_class_and_confidence_gates(store, options):
+    m = ObjectMemory(store, settings("cpu", **options))
     m.update(0, GREEN, [TRACK], True)
     oid = m.links[1]
     m.update(1, GREEN, [], True)
-    m.update(2, GREEN, [replace(TRACK, id=2, **changes)], True)
+    m.update(2, GREEN, [replace(TRACK, id=2, label="bottle")], True)
     assert m.links[2] != oid
+    # Only the stored descriptors need a sure detection.
+    m.update(3, GREEN, [replace(TRACK, id=3, last_confidence=0.46)], True)
+    assert (m.links[3] == oid) == (not options)
 
 
 def test_no_person_or_unconfirmed_memory(store):

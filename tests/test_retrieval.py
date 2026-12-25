@@ -47,7 +47,8 @@ def test_cache_reuse_and_forget():
         assert (cache.reads, cache.hits, cache.misses) == (1, 2, 1)
         m.update(4, IMAGE, [], False)
         assert cache.slots
-        m.update(5, IMAGE, [Track(2, "cup", BOX, 0.95, True, True, 0, 0, 0, BOX)], True)
+        # Another color, so it is a second object.
+        m.update(5, IMAGE + 255, [Track(2, "cup", BOX, 0.95, True, True, 0, 0, 0, BOX)], True)
         assert lookup(store, time(), (1, 2)) is not None
         store.forget(1)
         assert 1 not in cache.slots

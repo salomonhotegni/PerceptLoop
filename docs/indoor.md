@@ -130,6 +130,34 @@ The same 100 videos, `--keep-confidence 0.1 --fixed-camera`:
 
 The settings were chosen on the 100 tuning videos, and the 100 videos in the table were run once. On the tuning videos, allowing five seconds instead of two brought no fewer IDs and raised wrongly joined IDs from 3.7% to 4.6%. Without `--fixed-camera`, only the first rule applies, and with YOLOX-S it lowered the IDs per object from 2.15 to 2.11.
 
+## Returning objects
+
+In release 0.6.0, an object that was lost and came back often got a new ID, above all without `--fixed-camera`. On the tuning videos there were three main reasons. Memory compared only the last view, which is often a partly hidden one. It skipped objects whose last sighting was unsure, which is common with `--keep-confidence`. And an ID could still be held by a track that no longer saw the object. Memory now keeps up to 16 views per object while the program runs and lets a new track take over from one that lost sight. The [rules](object_memory.md#contract) are always on.
+
+The same 100 videos and `--keep-confidence 0.1`, with identical detections before and after:
+
+| Without `--fixed-camera` | YOLOX-S, 0.6.0 | YOLOX-S, new | RF-DETR Medium, 0.6.0 | RF-DETR Medium, new |
+|---|---|---|---|---|
+| Memory IDs per object | 1.89 | 1.27 | 1.88 | 1.37 |
+| Time under the main memory ID | 82.0% | 93.2% | 84.2% | 92.0% |
+| Memory IDs that cover two labelled objects | 8 of 508 | 9 of 337 | 11 of 671 | 13 of 483 |
+| Narration lines per minute | 39 | 33 | 48 | 41 |
+
+| With `--fixed-camera` | YOLOX-S, 0.6.0 | YOLOX-S, new | RF-DETR Medium, 0.6.0 | RF-DETR Medium, new |
+|---|---|---|---|---|
+| Memory IDs per object | 1.26 | 1.19 | 1.38 | 1.26 |
+| Time under the main memory ID | 94.0% | 95.2% | 92.3% | 94.2% |
+| Memory IDs that cover two labelled objects | 9 of 335 | 10 of 314 | 14 of 485 | 14 of 443 |
+| Narration lines per minute | 33 | 32 | 41 | 39 |
+
+- **Without `--fixed-camera`, RF-DETR gives each object 0.40 to 0.66 fewer IDs** (95% interval) and YOLOX-S 0.44 to 0.82 fewer. With it, the gain is 0.07 to 0.17 and 0.03 to 0.11.
+- **Mixed IDs are about as many as before, among far fewer IDs.** Their share therefore rises without `--fixed-camera`, by 0.2 to 2.0 points with RF-DETR and 0.1 to 2.3 with YOLOX-S. With it, there is no clear change.
+- Boxes found and matching tracks do not change.
+
+**Look-alikes.** Only some objects are labelled, so mix-ups among the others do not show in the table. Two objects of one class that are seen at the same time are certainly different. On the tuning videos with RF-DETR, 4.5% of such pairs are similar enough to be taken for each other after more than two seconds, against 6.5% with the color rule of 0.6.0. For an object lost for up to two seconds the limit is looser and 25% would pass. A similar object that appears within two seconds of losing the first one can therefore take its ID.
+
+The settings were chosen on the 100 tuning videos, and the 100 videos in the tables were run once. The camera is fixed in all of them, so returns with a moving camera have not been measured.
+
 ## Method
 
 The data is the validation split of the [Perception Test](https://github.com/google-deepmind/perception_test) (Google DeepMind, CC BY 4.0). `scripts/indoor_eval.py` draws 100 videos at random from the 3,236 that have a fixed camera and at least three objects with a matching COCO class. No setting was tuned on them.
