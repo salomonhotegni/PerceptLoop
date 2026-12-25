@@ -132,18 +132,18 @@ The settings were chosen on the 100 tuning videos, and the 100 videos in the tab
 
 ## Returning objects
 
-In release 0.6.0, an object that was lost and came back often got a new ID, above all without `--fixed-camera`. On the tuning videos there were three main reasons. Memory compared only the last view, which is often a partly hidden one. It skipped objects whose last sighting was unsure, which is common with `--keep-confidence`. And an ID could still be held by a track that no longer saw the object. Memory now keeps up to 16 views per object while the program runs and lets a new track take over from one that lost sight. The [rules](object_memory.md#contract) are always on.
+In release 0.6.0, an object that was lost and came back often got a new ID, above all without `--fixed-camera`. On the tuning videos there were three main reasons. Memory compared only the last view, which is often a partly hidden one. It skipped objects whose last sighting was unsure, which is common with `--keep-confidence`. And an ID could still be held by a track that no longer saw the object. Since release 0.7.0, memory keeps up to 16 views per object while the program runs and lets a new track take over from one that lost sight. The [rules](object_memory.md#contract) need no option.
 
 The same 100 videos and `--keep-confidence 0.1`, with identical detections before and after:
 
-| Without `--fixed-camera` | YOLOX-S, 0.6.0 | YOLOX-S, new | RF-DETR Medium, 0.6.0 | RF-DETR Medium, new |
+| Without `--fixed-camera` | YOLOX-S, 0.6.0 | YOLOX-S, 0.7.0 | RF-DETR Medium, 0.6.0 | RF-DETR Medium, 0.7.0 |
 |---|---|---|---|---|
 | Memory IDs per object | 1.89 | 1.27 | 1.88 | 1.37 |
 | Time under the main memory ID | 82.0% | 93.2% | 84.2% | 92.0% |
 | Memory IDs that cover two labelled objects | 8 of 508 | 9 of 337 | 11 of 671 | 13 of 483 |
 | Narration lines per minute | 39 | 33 | 48 | 41 |
 
-| With `--fixed-camera` | YOLOX-S, 0.6.0 | YOLOX-S, new | RF-DETR Medium, 0.6.0 | RF-DETR Medium, new |
+| With `--fixed-camera` | YOLOX-S, 0.6.0 | YOLOX-S, 0.7.0 | RF-DETR Medium, 0.6.0 | RF-DETR Medium, 0.7.0 |
 |---|---|---|---|---|
 | Memory IDs per object | 1.26 | 1.19 | 1.38 | 1.26 |
 | Time under the main memory ID | 94.0% | 95.2% | 92.3% | 94.2% |
