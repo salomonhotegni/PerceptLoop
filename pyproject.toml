@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "perceptloop"
-version = "0.5.0"
+version = "0.6.0"
 description = "Detect, track and remember objects in live or recorded video, in real time, then ask questions about what happened. Python tool with YOLOX, SQLite scene memory and an experimental C++ runtime (ONNX Runtime, TensorRT)."
 requires-python = ">=3.11,<3.14"
 license = "MIT"

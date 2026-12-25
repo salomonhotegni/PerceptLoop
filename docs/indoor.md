@@ -116,7 +116,7 @@ The tables above were measured up to release 0.5.0. On the tuning videos with RF
 
 The same 100 videos, `--keep-confidence 0.1 --fixed-camera`:
 
-| | YOLOX-S, 0.5.0 | YOLOX-S, new | RF-DETR Medium, 0.5.0 | RF-DETR Medium, new |
+| | YOLOX-S, 0.5.0 | YOLOX-S, 0.6.0 | RF-DETR Medium, 0.5.0 | RF-DETR Medium, 0.6.0 |
 |---|---|---|---|---|
 | Memory IDs per object | 1.41 | 1.26 | 1.69 | 1.38 |
 | Time under the main memory ID | 90.0% | 94.0% | 86.3% | 92.3% |

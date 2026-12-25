@@ -19,13 +19,13 @@ PerceptLoop detects, tracks and remembers objects in live or recorded video, in 
 Use Python 3.11–3.13 in a virtual environment. Install the latest release from GitHub:
 
 ```bash
-python -m pip install "perceptloop[yolox] @ git+https://github.com/salomonhotegni/PerceptLoop.git@v0.5.0"
+python -m pip install "perceptloop[yolox] @ git+https://github.com/salomonhotegni/PerceptLoop.git@v0.6.0"
 perceptloop --version
 ```
 
 This installs the `perceptloop` command and the packages for the default detector, YOLOX-S, on the CPU. For an NVIDIA GPU, see [Run on your video](#run-on-your-video).
 
-Or download `perceptloop-0.5.0-py3-none-any.whl` from the [latest release](https://github.com/salomonhotegni/PerceptLoop/releases/latest), verify it against `SHA256SUMS`, and run `python -m pip install "./perceptloop-0.5.0-py3-none-any.whl[yolox]"`.
+Or download `perceptloop-0.6.0-py3-none-any.whl` from the [latest release](https://github.com/salomonhotegni/PerceptLoop/releases/latest), verify it against `SHA256SUMS`, and run `python -m pip install "./perceptloop-0.6.0-py3-none-any.whl[yolox]"`.
 
 **Upgrading from 0.2.0:** the default detector changed from SSDLite to YOLOX-S, so install the `yolox` packages as above. To keep the old behavior, add `--backend ssdlite` to `run` and `benchmark`.
 
