@@ -166,18 +166,17 @@ def prepare(data: bytes, name: str) -> bytes:
     return model.SerializeToString()
 
 
-def released(name: str) -> bytes:
+def fetch(url: str, folder: str, digest: str) -> bytes:
     """A released file from the cache, downloaded on first use. The digest is always checked."""
-    path = Path(os.getenv("PERCEPTLOOP_CACHE", ".cache")) / "yolox" / f"yolox_{name}.onnx"
+    path = Path(os.getenv("PERCEPTLOOP_CACHE", ".cache")) / folder / url.rsplit("/", 1)[1]
     cached = path.exists()
     if cached:
         data = path.read_bytes()
     else:
-        url = f"{RELEASE}/{path.name}"
         logging.info("Downloading %s to %s", url, path)
         with urlopen(url, timeout=60) as response:
             data = response.read()
-    if hashlib.sha256(data).hexdigest() != SHA256[name]:
+    if hashlib.sha256(data).hexdigest() != digest:
         raise ValueError(
             f"{path} is not the released file. Delete it to download it again"
             if cached
@@ -194,6 +193,10 @@ def released(name: str) -> bytes:
     return data
 
 
+def released(name: str) -> bytes:
+    return fetch(f"{RELEASE}/yolox_{name}.onnx", "yolox", SHA256[name])
+
+
 def cpu_limit() -> int:
     """Threads for a process that may use only some CPUs, or 0 for ONNX Runtime's default.
 
@@ -203,29 +206,28 @@ def cpu_limit() -> int:
     return allowed if allowed < (os.cpu_count() or 1) else 0
 
 
-class YOLOX:
-    """Runs in FP32 on CPU or CUDA. The input follows the image shape unless size is given."""
+class OnnxDetector:
+    """Runs a released model file in FP32 on CPU or CUDA."""
 
     precision = "fp32"
+    title = feed = ""  # Name in messages, name of the network input.
 
-    def __init__(self, cfg: Settings, name: str, size: tuple[int, int] | None = None) -> None:
-        if name not in SHA256:
-            raise ValueError(f"Unknown YOLOX model {name}")
+    def __init__(self, cfg: Settings) -> None:
         if cfg.appearance != "color":
-            raise ValueError("YOLOX has no appearance features. Use --appearance color")
+            raise ValueError(f"{self.title} has no appearance features. Use --appearance color")
         try:
             import onnx  # noqa: F401
             import onnxruntime
         except ImportError as exc:
             raise ImportError(
-                'YOLOX needs ONNX Runtime: pip install "perceptloop[yolox]", '
+                f'{self.title} needs ONNX Runtime: pip install "perceptloop[yolox]", '
                 'or "perceptloop[yolox-cuda]" for an NVIDIA GPU. '
                 "To use SSDLite on PyTorch instead, add --backend ssdlite"
             ) from exc
         self.runtime = onnxruntime
-        self.name, self.size, self.confidence = name, size, cfg.detector_confidence
+        self.confidence = cfg.detector_confidence
         if cfg.precision == "fp16":
-            logging.warning("The YOLOX backend runs in FP32")
+            logging.warning("The %s backend runs in FP32", self.title)
         built = "CUDAExecutionProvider" in onnxruntime.get_available_providers()
         self.device = select_device(cfg.device, built)
         if self.device == "cuda":
@@ -238,6 +240,9 @@ class YOLOX:
                 raise
             self._fallback(str(exc))
 
+    def _model(self) -> bytes:
+        raise NotImplementedError
+
     def _open(self) -> None:
         options = self.runtime.SessionOptions()
         options.log_severity_level = 3
@@ -245,12 +250,12 @@ class YOLOX:
         providers = ["CPUExecutionProvider"]
         if self.device == "cuda":
             providers.insert(0, "CUDAExecutionProvider")
-        model = prepare(released(self.name), self.name)
+        model = self._model()
         try:
             with redirect_stdout(sys.stderr):
                 self.session = self.runtime.InferenceSession(model, options, providers=providers)
         except Exception as exc:  # ONNX Runtime errors derive directly from Exception.
-            raise RuntimeError(f"ONNX Runtime could not load YOLOX: {exc}") from exc
+            raise RuntimeError(f"ONNX Runtime could not load {self.title}: {exc}") from exc
         self.session.disable_fallback()
         if self.session.get_providers()[0] != providers[0]:
             raise RuntimeError("CUDA could not start")
@@ -261,24 +266,42 @@ class YOLOX:
         self.session = None  # Release GPU memory first.
         self._open()
 
-    def predict(self, image: Image) -> list[Detection]:
-        size = self.size or fit_input(image.shape[:2])
-        pixels = preprocess(image, size)
+    def _infer(self, pixels: np.ndarray) -> list[np.ndarray]:
+        """All outputs for one image, moving to the CPU when CUDA runs out of memory."""
         try:
-            output = self._forward(pixels)
+            return self._forward(pixels)
         except RuntimeError as exc:
             if self.device != "cuda" or not re.search("allocate|out of memory", str(exc), re.I):
                 raise
             self._fallback("CUDA out of memory")
-            output = self._forward(pixels)
-        rows = postprocess(output, size, image.shape[:2], self.confidence)
-        return [Detection(box, NAMES[label], score) for box, label, score in rows]
+            return self._forward(pixels)
 
-    def _forward(self, pixels: np.ndarray) -> np.ndarray:
+    def _forward(self, pixels: np.ndarray) -> list[np.ndarray]:
         try:
-            return self.session.run(None, {"images": pixels})[0][0]
+            return [output[0] for output in self.session.run(None, {self.feed: pixels})]
         except Exception as exc:
             raise RuntimeError(f"ONNX Runtime failed: {exc}") from exc
 
     def memory(self) -> dict[str, float]:
         return {}
+
+
+class YOLOX(OnnxDetector):
+    """The input follows the image shape unless size is given."""
+
+    title, feed = "YOLOX", "images"
+
+    def __init__(self, cfg: Settings, name: str, size: tuple[int, int] | None = None) -> None:
+        if name not in SHA256:
+            raise ValueError(f"Unknown YOLOX model {name}")
+        self.name, self.size = name, size
+        super().__init__(cfg)
+
+    def _model(self) -> bytes:
+        return prepare(released(self.name), self.name)
+
+    def predict(self, image: Image) -> list[Detection]:
+        size = self.size or fit_input(image.shape[:2])
+        output = self._infer(preprocess(image, size))[0]
+        rows = postprocess(output, size, image.shape[:2], self.confidence)
+        return [Detection(box, NAMES[label], score) for box, label, score in rows]

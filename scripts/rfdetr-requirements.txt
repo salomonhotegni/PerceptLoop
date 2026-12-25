@@ -1,0 +1,6 @@
+# Separate environment for scripts/export_rfdetr.py. The CPU builds of PyTorch are enough.
+rfdetr[onnx]==1.14.0
+torch==2.16.0
+torchvision==0.29.2
+onnx==1.24.0
+onnxruntime==1.32.0

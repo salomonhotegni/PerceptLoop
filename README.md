@@ -8,7 +8,7 @@ PerceptLoop detects, tracks and remembers objects in live or recorded video, in 
 
 **Real time, measured.** On a three-minute 1280 × 720 video played at 30 frames per second, with the default YOLOX-S detector, memory and narration on, PerceptLoop processed 5,394 of 5,400 frames on an NVIDIA A100, half of them within 12 ms of being read. On 4 CPU cores it processed 93% of the frames, half within 35 ms. When it cannot keep up, it drops old frames, counts them and stays live. [Conditions and more results](docs/benchmarking.md#real-time-with-the-default-detector)
 
-- **Detect and track.** Run YOLOX or TorchVision SSDLite on CPU or CUDA, on every frame or only when needed, with fixed, motion-based or resource-aware scheduling. Capture drops are counted separately from deliberate skips.
+- **Detect and track.** Run YOLOX, RF-DETR or TorchVision SSDLite on CPU or CUDA, on every frame or only when needed, with fixed, motion-based or resource-aware scheduling. Capture drops are counted separately from deliberate skips.
 - **Remember.** Opt in to SQLite to recall objects and query a scene. Inferred object returns and relationships are hypotheses.
 - **Narrate and ask.** Get a plain-language line per event as the video plays, and ask free-form questions with a language model you choose.
 - **Measure.** Benchmark frame age, drops and detector time on your own video. Accuracy is evaluated on [driving](docs/kitti.md) and [indoor](docs/indoor.md) video.
@@ -73,11 +73,11 @@ Replace `video.mp4` with a local video. Use `--source webcam` for a camera and `
 
 **Recommended for memory and narration:** add `--keep-confidence 0.1`, and [`--fixed-camera`](#keep-identities-with-a-fixed-camera) if the camera does not move. On [100 indoor videos from a fixed camera](docs/indoor.md), YOLOX-S with `--keep-confidence 0.1` found 40% of the labelled objects. SSDLite, the default until 0.2.0, found 16% without it and wrote more narration lines.
 
-**With an NVIDIA GPU, also add `--backend yolox-l`.** On the same videos it found 48% of the labelled objects. On an A100 it kept up with 30 FPS video, even when it ran on every frame. On a CPU, stay with YOLOX-S: YOLOX-L dropped 45% of the frames on 8 cores.
+**With an NVIDIA GPU, also add `--backend rfdetr-m`.** RF-DETR Medium found 60% of the labelled objects on the same videos. On an A100 it kept up with 30 FPS video, even when it ran on every frame. On a CPU, stay with YOLOX-S: RF-DETR dropped 43% of the frames on 8 cores.
 
 ### Choose a detector
 
-Set `--backend` to `yolox-tiny`, `yolox-s`, `yolox-m`, `yolox-l` or `ssdlite`. Median detector time on the 1280 × 720 demo video, one run each with the default input:
+Set `--backend` to `yolox-tiny`, `yolox-s`, `yolox-m`, `yolox-l`, `rfdetr-m` or `ssdlite`. Median detector time on the 1280 × 720 demo video, one run each with the default input:
 
 | Backend | A100 | CPU, 8 cores |
 |---|---|---|
@@ -85,7 +85,12 @@ Set `--backend` to `yolox-tiny`, `yolox-s`, `yolox-m`, `yolox-l` or `ssdlite`. M
 | `yolox-s` (default) | 5.5 ms | 24 ms |
 | `yolox-m` | 7.1 ms | 54 ms |
 | `yolox-l` | 9.1 ms | 105 ms |
+| `rfdetr-m` | 10.4 ms | 120 ms |
 | `ssdlite` | 13.4 ms | 18 ms |
+
+The GPU time of `rfdetr-m` comes from a later run in paced playback, where `yolox-l` took 10.0 ms.
+
+`rfdetr-m` is [RF-DETR Medium](https://github.com/roboflow/rf-detr) by Roboflow. It uses the same packages as YOLOX. The first run downloads a 121 MB file, converted to ONNX for PerceptLoop, from the [0.5.0 release](https://github.com/salomonhotegni/PerceptLoop/releases/tag/v0.5.0) and checks its digest. The input is always 576 × 576, so `--input` does not apply. Roboflow releases the weights under Apache-2.0. They were [pretrained on Objects365](https://arxiv.org/html/2511.09554v2), a dataset with its own terms, so check those before commercial use.
 
 With fewer cores YOLOX is slower: `yolox-s` takes about 37 ms on 4 cores and 70 ms on 2. The CPU column in the 0.3.0 README was too low for YOLOX-S, M and L, because ONNX Runtime had used more than 8 cores.
 
@@ -99,7 +104,7 @@ YOLOX finds small and distant objects that SSDLite misses. On [KITTI driving vid
 
 YOLOX is not better on every video. On the demo video, which shows large drawn objects, YOLOX-S lost the teddy bear more often than SSDLite and `--narrate` wrote more lines. Try both on your own footage.
 
-YOLOX works with tracking, memory, narration and every policy, always in FP32. Hybrid and adaptive appearance, `--size` and `--cuda-byte-upload` need SSDLite. If you use one of them, or the `endurance` profile, without `--backend`, PerceptLoop selects SSDLite and says so.
+YOLOX and RF-DETR work with tracking, memory, narration and every policy, always in FP32. Hybrid and adaptive appearance, `--size` and `--cuda-byte-upload` need SSDLite. If you use one of them, or the `endurance` profile, without `--backend`, PerceptLoop selects SSDLite and says so.
 
 ### Run SSDLite on your video
 

@@ -15,6 +15,8 @@ from .core import POLICIES, PROFILES, Settings, settings
 from .episodes import Episodes
 from .inference import MockDetector, SSDLite, doctor
 from .pipeline import run
+from .rfdetr import RFDETR
+from .rfdetr import SIZE as RFDETR_SIZE
 from .scene import KINDS, export, query
 from .yolox import MODELS, YOLOX, parse_input
 
@@ -115,9 +117,10 @@ def main() -> int:
         p.add_argument("--precision", choices=("fp32", "fp16"))
         p.add_argument(
             "--backend",
-            choices=("ssdlite", *(f"yolox-{m}" for m in MODELS), "mock"),
+            choices=("ssdlite", *(f"yolox-{m}" for m in MODELS), "rfdetr-m", "mock"),
             help="detector (default yolox-s, or ssdlite when another option needs it); "
-            "larger YOLOX models are slower and more accurate",
+            "larger YOLOX models are slower and more accurate; rfdetr-m finds the most objects "
+            "and needs an NVIDIA GPU for real time",
         )
         p.add_argument(
             "--input",
@@ -431,7 +434,7 @@ def main() -> int:
         if args.cuda_byte_upload and args.backend != "ssdlite":
             raise ValueError("Byte upload requires the SSDLite backend")
         yolox = args.backend.startswith("yolox-")
-        if yolox and args.size is not None:
+        if args.size is not None and (yolox or args.backend == "rfdetr-m"):
             raise ValueError("--size applies to SSDLite. Use --input WIDTHxHEIGHT with YOLOX")
         if args.input is not None and not yolox:
             raise ValueError("--input requires a YOLOX backend")
@@ -440,6 +443,8 @@ def main() -> int:
             raise ValueError("Preview warmup requires a local video file and positive warmup count")
         if yolox:
             detector = YOLOX(cfg, args.backend.removeprefix("yolox-"), size)
+        elif args.backend == "rfdetr-m":
+            detector = RFDETR(cfg)
         elif args.backend == "mock":
             detector = MockDetector()
         else:
@@ -466,6 +471,8 @@ def main() -> int:
             result["cuda_byte_upload"] = True
         if yolox:
             result["input"] = args.input or "auto"
+        elif args.backend == "rfdetr-m":
+            result["input"] = f"{RFDETR_SIZE}x{RFDETR_SIZE}"
         if benchmark:
             result["environment"] = doctor()
         print(json.dumps(result, indent=2))

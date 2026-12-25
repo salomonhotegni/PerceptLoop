@@ -15,7 +15,7 @@ The `a100` profile has not shown a benefit. In matched runs on an A100, neither 
 
 ## Detector decision
 
-Since 0.3.0 the default detector is YOLOX-S in FP32, at 640 pixels on the longer side with every profile except `endurance`, which uses SSDLite. See the [YOLOX backend](architecture.md#yolox-backend). The table above and the notes below describe the original SSDLite choice.
+Since 0.3.0 the default detector is YOLOX-S in FP32, at 640 pixels on the longer side with every profile except `endurance`, which uses SSDLite. See the [YOLOX backend](architecture.md#yolox-backend). On an NVIDIA GPU, the opt-in [RF-DETR backend](architecture.md#rf-detr-backend) finds more objects. The table above and the notes below describe the original SSDLite choice.
 
 [TorchVision SSDLite320 MobileNetV3 Large](https://docs.pytorch.org/vision/0.21/models/generated/torchvision.models.detection.ssdlite320_mobilenet_v3_large.html) has 3,440,060 parameters, a COCO label set and a native 320 input. It fits the existing runtime and measured local budget. It cannot answer arbitrary text prompts. The [TorchVision repository](https://github.com/pytorch/vision#license) uses BSD-3-Clause for code and cautions that weights can have separate dataset-derived terms. No redistribution or commercial clearance for these weights is assumed. Do not bundle weights. Review dataset and model permissions for each intended use before release. Other candidate models remain unevaluated.
 

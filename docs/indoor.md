@@ -2,7 +2,7 @@
 
 This compares detectors and tracking options on the kind of scene that object memory is meant for: everyday objects filmed indoors by a fixed camera.
 
-**For memory and narration, use `--keep-confidence 0.1 --fixed-camera`, with YOLOX-L on an NVIDIA GPU and YOLOX-S on a CPU.** YOLOX-L finds 48% of the labelled boxes and YOLOX-S 40%. YOLOX-L is [too slow for real time on a CPU](benchmarking.md#real-time-with-larger-yolox-models).
+**For memory and narration, use `--keep-confidence 0.1 --fixed-camera`, with RF-DETR Medium (`--backend rfdetr-m`) on an NVIDIA GPU and YOLOX-S on a CPU.** RF-DETR finds 60% of the labelled boxes and YOLOX-S 40%. RF-DETR is [too slow for real time on a CPU](benchmarking.md#real-time-with-larger-models).
 
 Compared with SSDLite without that option, the default setup until 0.2.0, YOLOX-S with `--keep-confidence 0.1` finds more than twice as many labelled objects, splits each one into fewer identities and writes 30% fewer narration lines.
 
@@ -19,7 +19,7 @@ Compared with SSDLite without that option, the default setup until 0.2.0, YOLOX-
 
 - **YOLOX-S finds about twice as many objects as SSDLite**, with a similar share of matching tracks. The 95% interval for the gain is 14 to 20 points without the option and 14 to 21 with it. It writes more lines because it follows more objects.
 - **`--keep-confidence 0.1` halves the narration or better and keeps identities together.** The cost is a lower share of matching tracks: 3 to 7 points lower with YOLOX-S and 7 to 12 with SSDLite.
-- **There is much room to improve.** The best setup in this table still misses 60% of the labelled boxes and gives an object two memory IDs on average. 147 lines per minute is too many to read as they appear. The next two sections improve on all three.
+- **There is much room to improve.** The best setup in this table still misses 60% of the labelled boxes and gives an object two memory IDs on average. 147 lines per minute is too many to read as they appear. The next three sections improve on all three.
 
 YOLOX-S became the default detector in 0.3.0. `--keep-confidence` is still off by default because it turns tracking on and lowers the share of matching tracks, so add it for memory and narration.
 
@@ -76,6 +76,37 @@ An input of 960 finds up to 3 points more boxes with about the same average prec
 
 Almost half (46%) of the boxes that YOLOX-L misses on the tuning videos get no useful detection, even at a score of 0.02. Changing the threshold cannot recover those.
 
+## RF-DETR
+
+[RF-DETR](https://github.com/roboflow/rf-detr) is a newer detector by Roboflow. It ran on the same 100 videos with the same settings as YOLOX in the section above:
+
+| | YOLOX-S | YOLOX-L | RF-DETR Medium | RF-DETR Large |
+|---|---|---|---|---|
+| Labelled boxes found | 39.7% | 48.4% | 59.7% | 60.7% |
+| Tracks that match a label | 69.5% | 67.9% | 69.1% | 68.3% |
+| Memory IDs per object | 1.4 | 1.5 | 1.7 | 1.7 |
+| Time under the main memory ID | 90.0% | 89.2% | 86.3% | 85.8% |
+| Memory IDs that cover two labelled objects | 2.4% | 2.4% | 2.5% | 2.3% |
+| Steadily found objects that are announced | 100% | 98.7% | 99.1% | 99.4% |
+| Narration lines per minute | 36 | 45 | 49 | 49 |
+
+- **RF-DETR Medium finds 9 to 14 points more of the labelled boxes than YOLOX-L** (95% interval) and 16 to 24 more than YOLOX-S. The share of matching tracks shows no clear change.
+- **It splits objects into more identities**: 0.1 to 0.3 more memory IDs per object than YOLOX-L.
+- **RF-DETR Large is not clearly better than Medium.** The interval for boxes found is −0.5 to 2.6 points, and Large is slower. PerceptLoop therefore offers only Medium.
+
+The settings were fixed on the tuning videos, and each model ran once on the 100 videos in the table. On the tuning videos, the detector alone at a threshold of 0.4:
+
+| | YOLOX-L | RF-DETR Medium | RF-DETR Large |
+|---|---|---|---|
+| Boxes found | 47.9% | 56.3% | 58.3% |
+| Precision | 74.5% | 77.6% | 78.2% |
+| Average precision at an IoU of 0.5 | 52.6 | 63.5 | 65.2 |
+| Boxes with no useful detection, even at a score of 0.02 | 23.9% | 10.5% | 10.3% |
+
+With RF-DETR Large in the full pipeline, a threshold of 0.3 found 4 points more boxes, but the share of matching tracks fell by 9 points and narration grew by 24 lines per minute. `--keep-confidence 0.2` instead of 0.1 lost 2 points of boxes and gained 3 points of matching tracks.
+
+**Scores vary slightly between GPUs.** ONNX Runtime uses TF32, a faster reduced-precision mode, on NVIDIA GPUs that have it. RF-DETR is sensitive to rounding there: an input change of 0.0000002 moved scores by up to 0.02. On the tuning videos TF32 changed the average precision by at most 0.1. Without TF32, the detections match Roboflow's own code for 604 of 606 detections on 12 frames.
+
 ## Method
 
 The data is the validation split of the [Perception Test](https://github.com/google-deepmind/perception_test) (Google DeepMind, CC BY 4.0). `scripts/indoor_eval.py` draws 100 videos at random from the 3,236 that have a fixed camera and at least three objects with a matching COCO class. No setting was tuned on them.
@@ -96,7 +127,8 @@ python scripts/indoor_eval.py run data/perception_test runs/indoor ssdlite
 python scripts/indoor_eval.py run data/perception_test runs/indoor yolox-s-keep --backend yolox-s --keep-confidence 0.1
 python scripts/indoor_eval.py run data/perception_test runs/indoor fixed --backend yolox-s --keep-confidence 0.1 --fixed-camera
 python scripts/indoor_eval.py run data/perception_test runs/indoor large --backend yolox-l --keep-confidence 0.1 --fixed-camera
-python scripts/indoor_eval.py score data/perception_test runs/indoor ssdlite yolox-s-keep fixed large
+python scripts/indoor_eval.py run data/perception_test runs/indoor rfdetr --backend rfdetr-m --keep-confidence 0.1 --fixed-camera
+python scripts/indoor_eval.py score data/perception_test runs/indoor ssdlite yolox-s-keep fixed large rfdetr
 python scripts/indoor_eval.py fetch data/perception_tune --exclude data/perception_test  # other videos for tuning
 ```
 

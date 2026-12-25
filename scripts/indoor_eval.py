@@ -146,6 +146,7 @@ def run(args: argparse.Namespace) -> None:
     from perceptloop.core import settings
     from perceptloop.inference import SSDLite
     from perceptloop.pipeline import run as process
+    from perceptloop.rfdetr import RFDETR
     from perceptloop.yolox import YOLOX
 
     cfg = settings(
@@ -155,8 +156,10 @@ def run(args: argparse.Namespace) -> None:
         keep_confidence=args.keep_confidence,
         fixed_camera=args.fixed_camera,
     )
-    size = args.backend.removeprefix("yolox-")
-    detector = SSDLite(cfg) if args.backend == "ssdlite" else YOLOX(cfg, size)
+    if args.backend in ("ssdlite", "rfdetr-m"):
+        detector = (SSDLite if args.backend == "ssdlite" else RFDETR)(cfg)
+    else:
+        detector = YOLOX(cfg, args.backend.removeprefix("yolox-"))
     out = args.output / args.name
     out.mkdir(parents=True, exist_ok=True)
     shard, shards = map(int, args.shard.split("/"))
