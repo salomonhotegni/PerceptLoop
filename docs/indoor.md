@@ -19,7 +19,7 @@ Compared with SSDLite without that option, the default setup until 0.2.0, YOLOX-
 
 - **YOLOX-S finds about twice as many objects as SSDLite**, with a similar share of matching tracks. The 95% interval for the gain is 14 to 20 points without the option and 14 to 21 with it. It writes more lines because it follows more objects.
 - **`--keep-confidence 0.1` halves the narration or better and keeps identities together.** The cost is a lower share of matching tracks: 3 to 7 points lower with YOLOX-S and 7 to 12 with SSDLite.
-- **There is much room to improve.** The best setup in this table still misses 60% of the labelled boxes and gives an object two memory IDs on average. 147 lines per minute is too many to read as they appear. The next three sections improve on all three.
+- **There is much room to improve.** The best setup in this table still misses 60% of the labelled boxes and gives an object two memory IDs on average. 147 lines per minute is too many to read as they appear. The next sections improve on all three.
 
 YOLOX-S became the default detector in 0.3.0. `--keep-confidence` is still off by default because it turns tracking on and lowers the share of matching tracks, so add it for memory and narration.
 
@@ -91,7 +91,7 @@ Almost half (46%) of the boxes that YOLOX-L misses on the tuning videos get no u
 | Narration lines per minute | 36 | 45 | 49 | 49 |
 
 - **RF-DETR Medium finds 9 to 14 points more of the labelled boxes than YOLOX-L** (95% interval) and 16 to 24 more than YOLOX-S. The share of matching tracks shows no clear change.
-- **It splits objects into more identities**: 0.1 to 0.3 more memory IDs per object than YOLOX-L.
+- **It splits objects into more identities**: 0.1 to 0.3 more memory IDs per object than YOLOX-L. The [next section](#fewer-identities-per-object) reduces this.
 - **RF-DETR Large is not clearly better than Medium.** The interval for boxes found is −0.5 to 2.6 points, and Large is slower. PerceptLoop therefore offers only Medium.
 
 The settings were fixed on the tuning videos, and each model ran once on the 100 videos in the table. On the tuning videos, the detector alone at a threshold of 0.4:
@@ -106,6 +106,29 @@ The settings were fixed on the tuning videos, and each model ran once on the 100
 With RF-DETR Large in the full pipeline, a threshold of 0.3 found 4 points more boxes, but the share of matching tracks fell by 9 points and narration grew by 24 lines per minute. `--keep-confidence 0.2` instead of 0.1 lost 2 points of boxes and gained 3 points of matching tracks.
 
 **Scores vary slightly between GPUs.** ONNX Runtime uses TF32, a faster reduced-precision mode, on NVIDIA GPUs that have it. RF-DETR is sensitive to rounding there: an input change of 0.0000002 moved scores by up to 0.02. On the tuning videos TF32 changed the average precision by at most 0.1. Without TF32, the detections match Roboflow's own code for 604 of 606 detections on 12 frames.
+
+## Fewer identities per object
+
+The tables above were measured up to release 0.5.0. On the tuning videos with RF-DETR Medium, 35% of the extra identities began while the first one was still being tracked, often because the detector had put two boxes on one object. Another 44% followed a track that had been lost for less than two seconds, mostly while the object moved. Two rules in object memory address this:
+
+- **A track that covers an object with an identity gets no identity of its own.** This applies when both have the same class and their boxes overlap by an IoU of at least 0.5, or 80% of the smaller box lies inside the other. If the first track ends, the second continues its identity. The rule is always on.
+- **With `--fixed-camera`, an object lost for up to two seconds may have moved** by up to its own size and keeps its identity. When two lost objects are about equally near, neither is chosen.
+
+The same 100 videos, `--keep-confidence 0.1 --fixed-camera`:
+
+| | YOLOX-S, 0.5.0 | YOLOX-S, new | RF-DETR Medium, 0.5.0 | RF-DETR Medium, new |
+|---|---|---|---|---|
+| Memory IDs per object | 1.41 | 1.26 | 1.69 | 1.38 |
+| Time under the main memory ID | 90.0% | 94.0% | 86.3% | 92.3% |
+| Memory IDs that cover two labelled objects | 2.4% | 2.7% | 2.5% | 2.9% |
+| Steadily found objects that are announced | 100% | 100% | 99.1% | 99.4% |
+| Narration lines per minute | 36 | 33 | 49 | 41 |
+
+- **RF-DETR gives each object 0.24 to 0.37 fewer IDs** (95% interval), YOLOX-S 0.08 to 0.21 fewer.
+- Boxes found and matching tracks do not change.
+- Wrongly joined IDs may become slightly more common. The interval for that change is −0.6 to 1.5 points with RF-DETR and −0.4 to 1.1 with YOLOX-S.
+
+The settings were chosen on the 100 tuning videos, and the 100 videos in the table were run once. On the tuning videos, allowing five seconds instead of two brought no fewer IDs and raised wrongly joined IDs from 3.7% to 4.6%. Without `--fixed-camera`, only the first rule applies, and with YOLOX-S it lowered the IDs per object from 2.15 to 2.11.
 
 ## Method
 

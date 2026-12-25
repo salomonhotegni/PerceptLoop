@@ -20,6 +20,12 @@ def view(width):
     return image
 
 
+def halves(ids):
+    """Two tracks side by side. On the same box they would count as one object."""
+    boxes = [(0, 0, 16, 32), (16, 0, 32, 32)]
+    return [replace(TRACK, id=i, box=b, measurement=b) for i, b in zip(ids, boxes, strict=False)]
+
+
 def count(store):
     return store.db.execute("SELECT COUNT(*) FROM appearance_samples").fetchone()[0]
 
@@ -77,10 +83,10 @@ def test_same_class_ties_and_competing_claims():
         with closing(Episodes(None, create=True)) as db:
             m = ObjectMemory(db, settings("cpu", gallery_size=4, long_reid_hours=2))
             for t in range(3):
-                m.update(t, view(0), [replace(TRACK, id=i) for i in range(references)], True)
+                m.update(t, view(0), halves(range(references)), True)
             old = set(m.links.values())
             m.update(4, view(0), [], True)
-            m.update(3600, view(0), [replace(TRACK, id=i + 5) for i in range(arrivals)], True)
+            m.update(3600, view(0), halves(range(5, 5 + arrivals)), True)
             assert old.isdisjoint(m.links.values())
             assert m.events["uncertain"] == arrivals and count(db) == references
 

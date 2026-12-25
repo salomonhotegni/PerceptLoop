@@ -25,6 +25,14 @@ MIN_SIMILARITY = 0.90
 MARGIN = 0.08
 PLACE_IOU = 0.5
 PLACE_SIMILARITY = 0.6
+# An object lost for up to NEAR_SECONDS may have moved by NEAR_DISTANCE times its size.
+NEAR_SECONDS = 2.0
+NEAR_DISTANCE = 1.0
+NEAR_AREA = 3.0
+NEAR_CLEAR = 2.0
+# Overlap at which two tracks of one class count as one object.
+DUPLICATE_IOU = 0.5
+DUPLICATE_COVER = 0.8
 
 
 def descriptor(image: Image, box: Box) -> np.ndarray | None:
@@ -38,11 +46,29 @@ def descriptor(image: Image, box: Box) -> np.ndarray | None:
     return np.sqrt(hist.ravel() / 1024).astype("<f4")
 
 
+def area(box: Box) -> int:
+    return max(0, box[2] - box[0]) * max(0, box[3] - box[1])
+
+
+def cover(a: Box, b: Box) -> float:
+    """Share of the smaller box that lies inside the other."""
+    joint = area((max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])))
+    return joint / max(1, min(area(a), area(b)))
+
+
+def shift(a: Box, b: Box) -> float:
+    """Distance between the centers divided by the mean size."""
+    dx, dy = (a[0] + a[2] - b[0] - b[2]) / 2, (a[1] + a[3] - b[1] - b[3]) / 2
+    return float(np.hypot(dx, dy)) * 2 / max(1.0, area(a) ** 0.5 + area(b) ** 0.5)
+
+
 class ObjectMemory:
     def __init__(self, store: Episodes, cfg: Settings) -> None:
         self.store = store
         self.cfg = cfg
         self.links: dict[int, int] = {}
+        # Track ID -> object ID of the linked track that it duplicates.
+        self.doubles: dict[int, int] = {}
         # Track ID -> first and last measured source time, deferrals. No descriptors.
         self.waiting: dict[int, tuple[float, float, int]] = {}
         self.last_waits: list[dict[str, object]] = []
@@ -131,6 +157,7 @@ class ObjectMemory:
         self.last_events = []
         self.last_waits = []
         active = {s.id for s in tracks}
+        self.doubles = {tid: oid for tid, oid in self.doubles.items() if tid in active}
         for tid in self.waiting.keys() - active:
             del self.waiting[tid]
             self.events["identity_abandoned"] += 1
@@ -173,6 +200,7 @@ class ObjectMemory:
         """
         reserved = set(self.links.values())
         best = None
+        near = []
         for oid, row in rows.items():
             if (
                 row["label"] != track.label
@@ -181,7 +209,8 @@ class ObjectMemory:
                 or not 0 <= t - row["source_s"] <= self.cfg.reid_seconds
             ):
                 continue
-            overlap = iou(json.loads(row["box"]), track.measurement)
+            box = json.loads(row["box"])
+            overlap = iou(box, track.measurement)
             similarity = None
             if vector is not None and row["descriptor"] is not None:
                 similarity = min(1.0, float(vector @ np.frombuffer(row["descriptor"], dtype="<f4")))
@@ -189,7 +218,33 @@ class ObjectMemory:
                     continue
             if overlap >= PLACE_IOU and (best is None or overlap > best[0]):
                 best = overlap, oid, similarity
+            ratio = area(box) / max(1, area(track.measurement))
+            if t - row["source_s"] <= NEAR_SECONDS and 1 / NEAR_AREA <= ratio <= NEAR_AREA:
+                near.append((shift(box, track.measurement), oid, similarity))
+        if best is None and near:
+            near.sort(key=lambda n: n[:2])
+            clear = len(near) == 1 or near[1][0] >= NEAR_CLEAR * near[0][0]
+            if near[0][0] <= NEAR_DISTANCE and clear:
+                best = near[0]
         return best and best[1:]
+
+    def _double(self, track: Track, tracks: list[Track]) -> int | None:
+        """The track of this class, linked or stronger, that covers the same object."""
+        for other in tracks:
+            if other.id == track.id or other.label != track.label or not other.confirmed:
+                continue
+            if other.id not in self.links and (
+                not other.observed
+                or (other.last_confidence, -other.id) <= (track.last_confidence, -track.id)
+            ):
+                continue
+            box = other.measurement or other.box
+            if (
+                iou(track.measurement, box) >= DUPLICATE_IOU
+                or cover(track.measurement, box) >= DUPLICATE_COVER
+            ):
+                return other.id
+        return None
 
     def _defer(
         self, track: Track, t: float, score: float | None, evidence: dict[str, object]
@@ -330,6 +385,12 @@ class ObjectMemory:
                 continue
             if s.measurement is None:
                 continue
+            if s.id not in self.links and (other := self._double(s, tracks)) is not None:
+                self.events["duplicate_skips"] += 1
+                if other in self.links:
+                    self.doubles[s.id] = self.links[other]
+                continue
+            inherited = self.doubles.pop(s.id, None)
             color = descriptor(image, s.measurement)
             vector = color
             if self.cfg.appearance == "hybrid" and color is not None:
@@ -359,6 +420,11 @@ class ObjectMemory:
                         del self.links[s.id]
                         oid = None
                         kind = "uncertain"
+            elif inherited in rows and inherited not in reserved:
+                oid = inherited
+                proposals[oid] += 1
+                kind = "reappeared"
+                self.events["double_inherits"] += 1
             elif self.cfg.fixed_camera and (found := self._same_place(t, s, vector, rows)):
                 oid, score = found
                 proposals[oid] += 1

@@ -18,9 +18,14 @@ CFG = settings("cpu", robust_memory=True, long_reid_hours=2)
 
 
 def observe(memory, t, ids=(1,), white=0, confidence=0.93, label="dog"):
-    image = np.zeros((32, 32, 3), np.uint8)
+    image = np.zeros((32, 32 * max(1, len(ids)), 3), np.uint8)
     image[:white] = 255
-    tracks = [Track(i, label, BOX, confidence, True, True, 0, 0, 0, BOX) for i in ids]
+    # Tracks of one class on the same box count as one object, so put them side by side.
+    boxes = [(32 * k, 0, 32 * k + 32, 32) for k in range(len(ids))]
+    tracks = [
+        Track(i, label, box, confidence, True, True, 0, 0, 0, box)
+        for i, box in zip(ids, boxes, strict=True)
+    ]
     memory.update(t, image, tracks, True)
 
 

@@ -151,13 +151,13 @@ With object memory (`--db` or the memory policy), lines use object IDs that pers
 
 ### Keep identities with a fixed camera
 
-If the camera does not move, add `--fixed-camera`. An object that comes back to the same place within 30 seconds then keeps its ID, even if the detector is unsure or its colors changed a little. Do not use it with a moving camera. A similar object put in the same place can be taken for the old one.
+If the camera does not move, add `--fixed-camera`. An object that comes back to the same place within 30 seconds then keeps its ID, even if the detector is unsure or its colors changed a little. So does an object that was lost for up to two seconds while it moved a short way. Do not use it with a moving camera. A similar object put in the same place can be taken for the old one.
 
 ```bash
 python -m perceptloop run --source webcam --policy memory --db desk.sqlite --narrate --keep-confidence 0.1 --fixed-camera
 ```
 
-On [100 indoor videos](docs/indoor.md#narration-and-fixed-cameras), the two-second wait cut the narration from 147 to 41 lines per minute, and `--fixed-camera` to 36. It also lowered the IDs per object from 2.0 to 1.4.
+On [100 indoor videos](docs/indoor.md#narration-and-fixed-cameras), the two-second wait cut the narration from 147 to 41 lines per minute, and `--fixed-camera` to 36. It also lowered the IDs per object from 2.0 to 1.4. [Later changes](docs/indoor.md#fewer-identities-per-object) brought that to 1.3 with YOLOX-S, and from 1.7 to 1.4 with RF-DETR.
 
 ### Keep wavering objects
 

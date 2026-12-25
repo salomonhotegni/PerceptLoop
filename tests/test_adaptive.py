@@ -11,6 +11,7 @@ from perceptloop.scheduling import Load
 from perceptloop.tracking import Track, Tracker
 
 BOX = (0, 0, 32, 32)
+LEFT, RIGHT = (0, 0, 16, 32), (16, 0, 32, 32)
 BLACK = np.zeros((32, 32, 3), np.uint8)
 SHIFT = BLACK.copy()
 SHIFT[:9] = 255
@@ -62,7 +63,7 @@ def test_pressure_abstains(load):
 def test_tie_needs_both_references(budget, expected):
     with closing(Episodes(None, create=True)) as db:
         m = ObjectMemory(db, settings("cpu", appearance="adaptive", embedding_budget=budget))
-        observe(m, 0, BLACK, [(1, cup()), (2, cup(B, (16, 0, 32, 32)))])
+        observe(m, 0, BLACK, [(1, cup(box=LEFT)), (2, cup(B, RIGHT))])
         assert m.events["deep_requested"] == budget
         observe(m, 1, BLACK, [(3, cup())])
         assert (m.links[3] == 1) == bool(expected)
@@ -75,7 +76,7 @@ def test_rejection_collision_and_expiry():
         observe(m, 0, BLACK, [(1, cup())])
         observe(m, 1, SHIFT, [(2, cup(B))])
         assert m.events["deep_rejected"] == 1
-        observe(m, 2, SHIFT, [(3, cup()), (4, cup())])
+        observe(m, 2, SHIFT, [(3, cup(box=LEFT)), (4, cup(box=RIGHT))])
         assert 1 not in m.links.values() and m.events["uncertain"] == 3
         db.db.execute("UPDATE deep_anchors SET expires=0")
         observe(m, 3, SHIFT, [(5, cup())])

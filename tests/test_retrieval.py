@@ -20,8 +20,13 @@ QUERY = np.eye(1, 64, dtype="<f4")[0]
 def seed(store, cfg=CFG, ids=(1,), label="cup"):
     memory = ObjectMemory(store, cfg)
     for t in range(3):
-        tracks = [Track(i, label, BOX, 0.95, True, True, 0, 0, 0, BOX) for i in ids]
-        memory.update(t, IMAGE, tracks, True)
+        # Side by side, because tracks of one class on the same box count as one object.
+        boxes = [(32 * k, 0, 32 * k + 32, 32) for k in range(len(ids))]
+        tracks = [
+            Track(i, label, box, 0.95, True, True, 0, 0, 0, box)
+            for i, box in zip(ids, boxes, strict=True)
+        ]
+        memory.update(t, np.zeros((32, 32 * len(ids), 3), np.uint8), tracks, True)
     return memory
 
 

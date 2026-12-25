@@ -16,9 +16,14 @@ CFG = settings("cpu", robust_memory=True, long_reid_hours=2, defer_identity=True
 
 
 def observe(memory, t, ids=(1,), confidence=0.96, white=0, detected=True, label="horse"):
-    image = np.zeros((32, 32, 3), np.uint8)
+    image = np.zeros((32, 32 * max(1, len(ids)), 3), np.uint8)
     image[:white] = 255
-    tracks = [Track(i, label, BOX, confidence, True, True, 0, 0, 0, BOX) for i in ids]
+    # Tracks of one class on the same box count as one object, so put them side by side.
+    boxes = [(32 * k, 0, 32 * k + 32, 32) for k in range(len(ids))]
+    tracks = [
+        Track(i, label, box, confidence, True, True, 0, 0, 0, box)
+        for i, box in zip(ids, boxes, strict=True)
+    ]
     memory.update(t, image, tracks, detected)
 
 
@@ -149,9 +154,10 @@ def test_separate_competitor_while_waiting_is_reserved():
         m = enroll(db)
         observe(m, 90, (2,), 0.45)
         tracks = [
-            Track(i, "horse", BOX, c, True, True, 0, 0, 0, BOX) for i, c in [(2, 0.45), (3, 0.95)]
+            Track(i, "horse", box, c, True, True, 0, 0, 0, box)
+            for i, c, box in [(2, 0.45, BOX), (3, 0.95, (32, 0, 64, 32))]
         ]
-        m.update(90.1, np.zeros((32, 32, 3), np.uint8), tracks, True)
+        m.update(90.1, np.zeros((32, 64, 3), np.uint8), tracks, True)
         assert m.links == {3: 1}
         observe(m, 90.2, (2, 3))
         assert m.links[2] != 1 and m.links[3] == 1
