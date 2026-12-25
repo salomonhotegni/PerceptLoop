@@ -73,6 +73,8 @@ Replace `video.mp4` with a local video. Use `--source webcam` for a camera and `
 
 **Recommended for memory and narration:** add `--keep-confidence 0.1`, and [`--fixed-camera`](#keep-identities-with-a-fixed-camera) if the camera does not move. On [100 indoor videos from a fixed camera](docs/indoor.md), YOLOX-S with `--keep-confidence 0.1` found 40% of the labelled objects. SSDLite, the default until 0.2.0, found 16% without it and wrote more narration lines.
 
+**With an NVIDIA GPU, also add `--backend yolox-l`.** On the same videos it found 48% of the labelled objects. On an A100 it kept up with 30 FPS video, even when it ran on every frame. On a CPU, stay with YOLOX-S: YOLOX-L dropped 45% of the frames on 8 cores.
+
 ### Choose a detector
 
 Set `--backend` to `yolox-tiny`, `yolox-s`, `yolox-m`, `yolox-l` or `ssdlite`. Median detector time on the 1280 × 720 demo video, one run each with the default input:
@@ -87,7 +89,7 @@ Set `--backend` to `yolox-tiny`, `yolox-s`, `yolox-m`, `yolox-l` or `ssdlite`. M
 
 With fewer cores YOLOX is slower: `yolox-s` takes about 37 ms on 4 cores and 70 ms on 2. The CPU column in the 0.3.0 README was too low for YOLOX-S, M and L, because ONNX Runtime had used more than 8 cores.
 
-By default YOLOX scales the longer side of the frame to 640 pixels. For small objects or very wide video, raise it with `--input`, in multiples of 32:
+By default YOLOX scales the longer side of the frame to 640 pixels. For small objects or very wide video, raise it with `--input`, in multiples of 32. For ordinary indoor video, a larger model [helps more than a larger input](docs/indoor.md#larger-models-and-inputs).
 
 ```bash
 python -m perceptloop run --source drive.mp4 --input 1248x384 --confidence 0.6 --tracking

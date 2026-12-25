@@ -2,7 +2,9 @@
 
 This compares detectors and tracking options on the kind of scene that object memory is meant for: everyday objects filmed indoors by a fixed camera.
 
-**YOLOX-S with `--keep-confidence 0.1` is the best setup tested for memory and narration.** Compared with SSDLite without that option, the default setup until 0.2.0, it finds more than twice as many labelled objects, splits each one into fewer identities and writes 30% fewer narration lines.
+**For memory and narration, use `--keep-confidence 0.1 --fixed-camera`, with YOLOX-L on an NVIDIA GPU and YOLOX-S on a CPU.** YOLOX-L finds 48% of the labelled boxes and YOLOX-S 40%. YOLOX-L is [too slow for real time on a CPU](benchmarking.md#real-time-with-larger-yolox-models).
+
+Compared with SSDLite without that option, the default setup until 0.2.0, YOLOX-S with `--keep-confidence 0.1` finds more than twice as many labelled objects, splits each one into fewer identities and writes 30% fewer narration lines.
 
 ## Results
 
@@ -17,7 +19,7 @@ This compares detectors and tracking options on the kind of scene that object me
 
 - **YOLOX-S finds about twice as many objects as SSDLite**, with a similar share of matching tracks. The 95% interval for the gain is 14 to 20 points without the option and 14 to 21 with it. It writes more lines because it follows more objects.
 - **`--keep-confidence 0.1` halves the narration or better and keeps identities together.** The cost is a lower share of matching tracks: 3 to 7 points lower with YOLOX-S and 7 to 12 with SSDLite.
-- **There is much room to improve.** The best setup still misses 60% of the labelled boxes and gives an object two memory IDs on average. 147 lines per minute is too many to read as they appear. The next section reduces both.
+- **There is much room to improve.** The best setup in this table still misses 60% of the labelled boxes and gives an object two memory IDs on average. 147 lines per minute is too many to read as they appear. The next two sections improve on all three.
 
 YOLOX-S became the default detector in 0.3.0. `--keep-confidence` is still off by default because it turns tracking on and lowers the share of matching tracks, so add it for memory and narration.
 
@@ -41,6 +43,39 @@ The same 100 videos, YOLOX-S with `--keep-confidence 0.1`:
 
 The settings were chosen on 100 other videos, drawn from the same dataset with `fetch --exclude`. There, a wait of three seconds left 6% of the steadily found objects unannounced, against 2% for two seconds. Accepting a box overlap of 0.3 instead of 0.5 for `--fixed-camera` raised wrongly joined IDs from 2.9% to 5.4%. The 100 videos in the table were run once, with the settings fixed.
 
+## Larger models and inputs
+
+The same 100 videos with release 0.4.0, `--keep-confidence 0.1 --fixed-camera`, a threshold of 0.4 and the default input size:
+
+| | YOLOX-S | YOLOX-M | YOLOX-L |
+|---|---|---|---|
+| Labelled boxes found | 39.7% | 44.9% | 48.4% |
+| Tracks that match a label | 69.5% | 66.3% | 67.9% |
+| Memory IDs per object | 1.4 | 1.5 | 1.5 |
+| Time under the main memory ID | 90.0% | 88.7% | 89.2% |
+| Memory IDs that cover two labelled objects | 2.4% | 1.8% | 2.4% |
+| Steadily found objects that are announced | 100% | 99.3% | 98.7% |
+| Narration lines per minute | 36 | 42 | 45 |
+
+- **YOLOX-L finds 5 to 12 points more of the labelled boxes than YOLOX-S** (95% interval) and 2 to 5 more than YOLOX-M. It writes 5 to 13 more lines per minute.
+- The share of matching tracks shows no clear change: the interval for YOLOX-L against YOLOX-S is −5 to 2 points.
+- YOLOX-L still misses about half of the labelled boxes.
+
+YOLOX-L was chosen on the 100 tuning videos. The 100 videos in the table were run once, with the settings fixed.
+
+**On the tuning videos, larger inputs brought little or no gain.** This is the detector alone at a threshold of 0.4, on 10,260 labelled boxes. Each cell shows boxes found, then average precision at an IoU of 0.5:
+
+| Longer side of the input | YOLOX-S | YOLOX-M | YOLOX-L |
+|---|---|---|---|
+| 640 (default) | 33.8%, 45.8 | 44.0%, 49.8 | 47.9%, 52.6 |
+| 960 | 36.5%, 46.0 | 44.7%, 50.0 | 48.6%, 52.0 |
+| 1280 | 34.8%, 44.0 | 44.1%, 48.3 | 47.7%, 51.4 |
+| 1920 | 30.6%, 37.6 | 40.9%, 45.5 | 43.4%, 47.1 |
+
+An input of 960 finds up to 3 points more boxes with about the same average precision, and larger ones do worse. Larger inputs find more small objects, such as cutlery, but lose large ones. A lower threshold of 0.3 finds 2 points more with YOLOX-L in the full pipeline. In exchange, the share of matching tracks falls by 2 points and narration grows by 5 lines per minute, so the default stays at 0.4.
+
+Almost half (46%) of the boxes that YOLOX-L misses on the tuning videos get no useful detection, even at a score of 0.02. Changing the threshold cannot recover those.
+
 ## Method
 
 The data is the validation split of the [Perception Test](https://github.com/google-deepmind/perception_test) (Google DeepMind, CC BY 4.0). `scripts/indoor_eval.py` draws 100 videos at random from the 3,236 that have a fixed camera and at least three objects with a matching COCO class. No setting was tuned on them.
@@ -60,7 +95,8 @@ python scripts/indoor_eval.py fetch data/perception_test
 python scripts/indoor_eval.py run data/perception_test runs/indoor ssdlite
 python scripts/indoor_eval.py run data/perception_test runs/indoor yolox-s-keep --backend yolox-s --keep-confidence 0.1
 python scripts/indoor_eval.py run data/perception_test runs/indoor fixed --backend yolox-s --keep-confidence 0.1 --fixed-camera
-python scripts/indoor_eval.py score data/perception_test runs/indoor ssdlite yolox-s-keep fixed
+python scripts/indoor_eval.py run data/perception_test runs/indoor large --backend yolox-l --keep-confidence 0.1 --fixed-camera
+python scripts/indoor_eval.py score data/perception_test runs/indoor ssdlite yolox-s-keep fixed large
 python scripts/indoor_eval.py fetch data/perception_tune --exclude data/perception_test  # other videos for tuning
 ```
 

@@ -55,6 +55,23 @@ taskset -c 0-3 perceptloop benchmark --source scene.mp4 --paced --profile cpu --
   --policy memory --keep-confidence 0.1 --db scene.sqlite --narrate events.txt
 ```
 
+## Real time with larger YOLOX models
+
+One run per row on 25 December 2026 with release 0.4.0. Each run processed 1,800 frames of the same demo video paced at 30 FPS, with a database, narration, `--keep-confidence 0.1`, `--fixed-camera` and the default input size.
+
+| Device | Detector and policy | Processed | Dropped | Detector calls | Frame age p50 | p95 | p99 |
+|---|---|---|---|---|---|---|---|
+| A100, 8 CPU cores | YOLOX-S, memory | 1,800 | 0 | 660 | 6.8 ms | 39 ms | 55 ms |
+| A100, 8 CPU cores | YOLOX-M, memory | 1,800 | 0 | 576 | 8.6 ms | 41 ms | 57 ms |
+| A100, 8 CPU cores | YOLOX-L, memory | 1,800 | 0 | 276 | 8.7 ms | 46 ms | 52 ms |
+| A100, 4 CPU cores | YOLOX-L, every frame | 1,800 | 0 | 1,800 | 24.5 ms | 31 ms | 34 ms |
+| 4 CPU cores | YOLOX-S, memory | 1,800 | 120 (6.3%) | 660 | 34.2 ms | 104 ms | 130 ms |
+| 8 CPU cores | YOLOX-S, memory | 1,800 | 142 (7.3%) | 669 | 41.0 ms | 103 ms | 138 ms |
+| 8 CPU cores | YOLOX-M, memory | 1,800 | 1,086 (37.6%) | 796 | 60.7 ms | 197 ms | 248 ms |
+| 8 CPU cores | YOLOX-L, memory | 1,800 | 1,502 (45.5%) | 322 | 7.9 ms | 256 ms | 405 ms |
+
+**On the A100, YOLOX-L keeps up even when it runs on every frame.** On the CPU, only YOLOX-S comes close. The memory policy called YOLOX-L less often than YOLOX-S on this video, so its memory row alone is an easier test. The GPU runs went one at a time and the four CPU runs together on separate cores. GPU memory in use stayed below 1 GB for every model, but no smaller GPU was tested.
+
 ## Local observations on 13 December 2026
 
 One short run per row on the [local profile](hardware_profiles.md), SSDLite COCO_V1 FP32, 320 input, threshold 0.4, queue 2. Latencies are milliseconds.
