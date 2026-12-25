@@ -28,9 +28,10 @@ struct Options {
 };
 
 constexpr const char* kUsage =
-    "perceptloop-run --model FILE --source VIDEO_OR_FOLDER [--device cpu|cuda]\n"
+    "perceptloop-run --model FILE --source VIDEO_OR_FOLDER [--device cpu|cuda|tensorrt]\n"
     "  [--confidence 0.4] [--interval 1] [--fps 30] [--limit 0] [--warmup 3] [--threads 0]\n"
-    "  [--input 640x640] [--tiles 4,7@0.3-0.9]\n  [--detections NEW_FILE] [--tracks NEW_FILE]\n";
+    "  [--precision fp32|fp16] [--engine-cache FOLDER] [--input 640x640]\n"
+    "  [--tiles 4,7@0.3-0.9] [--detections NEW_FILE] [--tracks NEW_FILE]\n";
 
 Options parse(int argc, char** argv) {
     Options o;
@@ -52,7 +53,11 @@ Options parse(int argc, char** argv) {
         else if (name == "--device") o.detector.device = value;
         else if (name == "--confidence") o.detector.confidence = std::stof(value);
         else if (name == "--threads") o.detector.threads = static_cast<int>(count(0));
-        else if (name == "--input") {
+        else if (name == "--engine-cache") o.detector.engine_cache = value;
+        else if (name == "--precision") {
+            if (value != "fp32" && value != "fp16") throw std::invalid_argument("Invalid " + name);
+            o.detector.fp16 = value == "fp16";
+        } else if (name == "--input") {
             std::size_t used = 0, more = 0;
             const int width = std::stoi(value, &used);
             const int height = value[used] == 'x' ? std::stoi(value.substr(used + 1), &more) : 0;

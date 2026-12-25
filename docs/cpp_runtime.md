@@ -8,7 +8,7 @@ This work moves the detector and tracker to C++ so they can run without Python o
 | C++ tracker | Done |
 | C++ detector on ONNX Runtime, CPU and CUDA | Done |
 | YOLOX on the same runtime | Done |
-| TensorRT | Planned |
+| TensorRT, FP32 and FP16 | Done |
 | Evaluation on a driving dataset | [Done on KITTI](kitti.md) |
 
 ## Export SSDLite to ONNX
@@ -94,6 +94,41 @@ The source is a video or a folder of `.jpg` or `.png` images in name order. `--i
 Small objects in wide frames are easier to find with `--tiles`, which also runs the network on overlapping parts of the frame, in the same batch. `--tiles 4,7@0.3-0.9` means four full-height tiles, then seven smaller ones between 30% and 90% of the height. The whole frame is always included. On [KITTI](kitti.md) this raised mean HOTA from 12.6 to 49.0, with detection taking 10.3 ms instead of 2.3 ms on the A100.
 
 With `--device cuda`, a missing GPU or library is an error: unlike the Python detector, this one never falls back to the CPU.
+
+### TensorRT
+
+TensorRT makes the network faster on NVIDIA GPUs. ONNX Runtime 1.32.0 needs TensorRT 10, not 11. NVIDIA's license applies to the library. The download is 3.7 GB. An A100 needs only the four files below, about 0.9 GB. Other GPUs need a different `builder_resource` file: the number after `sm` is the compute capability without the dot.
+
+```bash
+cd .cache/native
+W=tensorrt_cu13_libs-10.16.1.11-py3-none-manylinux_2_28_x86_64.whl
+curl -LO https://pypi.nvidia.com/tensorrt-cu13-libs/$W
+echo "91142c8ab3c58bed213cf1a563a6eb4e4f0ac529d05b5f909073acece0e3b712  $W" | sha256sum -c
+unzip $W 'tensorrt_libs/libnvinfer.so.10' 'tensorrt_libs/libnvinfer_plugin.so.10' \
+  'tensorrt_libs/libnvonnxparser.so.10' 'tensorrt_libs/libnvinfer_builder_resource_sm80*' -d tensorrt
+cd ../..
+```
+
+Add `$PWD/.cache/native/tensorrt/tensorrt_libs` to `PERCEPTLOOP_RUNTIME_DIRS`, run the two `cmake` commands again, then:
+
+```bash
+cpp/build/perceptloop-run --model .cache/onnx/yolox_s.onnx --source video.mp4 --input 1248x384 \
+  --device tensorrt --precision fp16 --engine-cache .cache/engines --tracks tracks.txt
+```
+
+TensorRT first builds an engine for one model, input size, precision and GPU. For YOLOX-S on the A100 this took about 1 minute in FP32 and 3 minutes in FP16. `--engine-cache` keeps the engine, and later runs start in about 2 seconds. Without it, every run builds the engine again. The folder name includes a hash of the model file, so a changed model gets a new engine. Delete the folder after changing the TensorRT version or if a run reports that it cannot load an engine. TensorRT prints a warning about an empty initializer for YOLOX, which has no effect on the results below.
+
+The whole network must run in TensorRT. A missing library, GPU or operation is an error.
+
+| YOLOX-S at 1248 × 384 on the A100 | Median detector time | Network only | Mean HOTA on KITTI |
+|---|---|---|---|
+| ONNX Runtime, CUDA, FP32 | 4.97–4.99 ms | 3.2 ms | 57.70 |
+| TensorRT, FP32 | 3.85–3.88 ms | 2.1 ms | 57.71 |
+| TensorRT, FP16 | 3.34–3.36 ms | 1.6 ms | 57.69 |
+
+Times cover three KITTI sequences of up to 100 frames, two runs each in alternating order. HOTA covers the nine held-out sequences in [the KITTI evaluation](kitti.md). Against the CPU at threshold 0.6, boxes moved by more than one pixel on 4 of 609 frames with CUDA, 2 with TensorRT FP32 and 25 with TensorRT FP16. The largest change was 2, 2 and 44 pixels. SSDLite with 12 tiles also runs in TensorRT FP32, in 8.9 ms instead of 10.3 ms on one sequence.
+
+### Use it as a library
 
 To use the detector in another program, link `perceptloop_detector` and include `perceptloop/detector.hpp`. It takes 8-bit BGR pixels and does not depend on OpenCV.
 

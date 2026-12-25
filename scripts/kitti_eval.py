@@ -343,6 +343,8 @@ def detect(args: argparse.Namespace) -> None:
         command += ["--threads", "4", "--detections", str(out / f"{seq}.txt")]
         command += ["--tiles", args.tiles] if args.tiles else []
         command += ["--input", args.input] if args.input else []
+        command += ["--precision", args.precision] if args.precision else []
+        command += ["--engine-cache", str(args.engine_cache)] if args.engine_cache else []
         subprocess.run(command, stdout=subprocess.DEVNULL, check=True)
 
     with ThreadPoolExecutor(args.jobs) as pool:
@@ -454,7 +456,9 @@ def main() -> None:
     p.add_argument("--tiles", default="", help="as for perceptloop-run")
     p.add_argument("--input", default="", help="as for perceptloop-run")
     p.add_argument("--split", default="all", choices=("tune", "test", "all"))
-    p.add_argument("--device", default="cuda", choices=("cpu", "cuda"))
+    p.add_argument("--device", default="cuda", choices=("cpu", "cuda", "tensorrt"))
+    p.add_argument("--precision", choices=("fp32", "fp16"), help="as for perceptloop-run")
+    p.add_argument("--engine-cache", type=Path, help="as for perceptloop-run")
     p.add_argument("--confidence", type=float, default=0.05)
     p.add_argument("--jobs", type=int, default=4, help="sequences to run at once")
     p.set_defaults(run=detect)

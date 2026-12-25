@@ -20,6 +20,7 @@ Nine held-out sequences, 2,981 frames, C++ detector and tracker. Threshold and o
 | Perfect detector | 88.1 | 92.0 | 84.2 | 95.9 | 92.3 | 222 | | |
 
 - **YOLOX-S is the best starting point on a GPU.** It is twice as fast as SSDLite with tiles and better on all nine sequences. The larger models add 1.0 to 1.6 points, which nine sequences are too few to call certain.
+- **TensorRT makes YOLOX-S faster at the same accuracy.** It takes 3.9 ms in FP32 and 3.4 ms in FP16, with mean HOTA within 0.01 points. See [the C++ runtime](cpp_runtime.md#tensorrt).
 - **Settings matter.** The YOLOX-S result uses `--confidence 0.6` and ignores tracks that are unconfirmed or were just missed. At the default threshold of 0.4 with every track kept, YOLOX-S scores 54.6, and SSDLite with tiles scores 49.0.
 - **Input size.** All YOLOX models used `--input 1248x384`, close to the size of a KITTI frame. On the tuning sequences, YOLOX-M scored 53.4 at that size, 49.8 at 640 × 224 and 53.8 at 1856 × 576.
 - **Pedestrians.** 431 of the 920 wrong pedestrian boxes from YOLOX-S are on cyclists, which KITTI labels as a separate class.

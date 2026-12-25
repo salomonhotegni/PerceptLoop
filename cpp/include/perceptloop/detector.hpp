@@ -13,10 +13,12 @@
 namespace perceptloop {
 
 struct DetectorOptions {
-    std::string device = "cpu";  // cpu or cuda. An unavailable device is an error
+    std::string device = "cpu";  // cpu, cuda or tensorrt. An unavailable device is an error
     float confidence = 0.4f;
     int threads = 0;  // CPU threads for the model. 0 lets ONNX Runtime choose
     int input_width = 0, input_height = 0;  // YOLOX only, multiples of 32. 0 means 640
+    bool fp16 = false;               // TensorRT only
+    std::filesystem::path engine_cache;  // TensorRT only. Folder that keeps built engines
     std::vector<TileRow> tiles;  // also run on these tiles, in one batch with the full frame
 };
 
