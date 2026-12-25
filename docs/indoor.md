@@ -2,7 +2,7 @@
 
 This compares detectors and tracking options on the kind of scene that object memory is meant for: everyday objects filmed indoors by a fixed camera.
 
-**YOLOX-S with `--keep-confidence 0.1` is the best setup tested for memory and narration.** Compared with the default SSDLite setup, it finds more than twice as many labelled objects, splits each one into fewer identities and writes 30% fewer narration lines.
+**YOLOX-S with `--keep-confidence 0.1` is the best setup tested for memory and narration.** Compared with SSDLite without that option, the default setup until 0.2.0, it finds more than twice as many labelled objects, splits each one into fewer identities and writes 30% fewer narration lines.
 
 ## Results
 
@@ -10,16 +10,16 @@ This compares detectors and tracking options on the kind of scene that object me
 
 | Setup | Labelled boxes found | Tracks that match a label | Memory IDs per object | Time under the main memory ID | Narration lines per minute |
 |---|---|---|---|---|---|
-| SSDLite (default) | 16.5% | 75.4% | 2.9 | 67.0% | 211 |
+| SSDLite (default until 0.2.0) | 16.5% | 75.4% | 2.9 | 67.0% | 211 |
 | SSDLite, `--keep-confidence 0.1` | 22.4% | 65.9% | 1.9 | 81.0% | 87 |
-| YOLOX-S | 33.5% | 74.8% | 2.5 | 74.5% | 299 |
+| YOLOX-S (default since 0.3.0) | 33.5% | 74.8% | 2.5 | 74.5% | 299 |
 | YOLOX-S, `--keep-confidence 0.1` | 39.7% | 69.5% | 2.0 | 80.1% | 147 |
 
 - **YOLOX-S finds about twice as many objects as SSDLite**, with a similar share of matching tracks. The 95% interval for the gain is 14 to 20 points without the option and 14 to 21 with it. It writes more lines because it follows more objects.
 - **`--keep-confidence 0.1` halves the narration or better and keeps identities together.** The cost is a lower share of matching tracks: 3 to 7 points lower with YOLOX-S and 7 to 12 with SSDLite.
 - **There is much room to improve.** The best setup still misses 60% of the labelled boxes and gives an object two memory IDs on average. 147 lines per minute is too many to read as they appear.
 
-The built-in defaults are still SSDLite without `--keep-confidence`. Existing installs may have only PyTorch, the `endurance` profile and several options need SSDLite, and earlier studies depend on both defaults.
+YOLOX-S became the default detector in 0.3.0. `--keep-confidence` is still off by default because it turns tracking on and lowers the share of matching tracks, so add it for memory and narration.
 
 ## Method
 

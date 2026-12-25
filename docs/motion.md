@@ -4,7 +4,7 @@ Use the optional tracker with the existing [spline model](robustness.md) from Po
 
 ```powershell
 Set-Location -LiteralPath 'C:\Users\shote\Documents\PerceptLoop'
-.\.venv\Scripts\perceptloop.exe run --source webcam --policy learned --value-model runs/robust7/spline.json --budget-hz 6 --async-inference --flow --warmup 5
+.\.venv\Scripts\perceptloop.exe run --source webcam --policy learned --value-model runs/robust7/spline.json --budget-hz 6 --async-inference --flow --warmup 5 --backend ssdlite
 ```
 
 The [architecture notes](architecture.md) describe the optical flow, confidence gate and temporary occlusion handling. No extra runtime packages are required. Camera compensation models translation only. Large viewpoint changes, rotation, blur, hard cuts and unreliable foreground points can distort the estimates. Track confidence still comes from the detector.

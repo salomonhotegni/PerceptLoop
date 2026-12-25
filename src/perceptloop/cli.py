@@ -11,12 +11,26 @@ import cv2
 import yaml
 
 from .ask import PROVIDERS, SYSTEM, ask, choose, message, records
-from .core import POLICIES, PROFILES, settings
+from .core import POLICIES, PROFILES, Settings, settings
 from .episodes import Episodes
 from .inference import MockDetector, SSDLite, doctor
 from .pipeline import run
 from .scene import KINDS, export, query
 from .yolox import MODELS, YOLOX, parse_input
+
+
+def default_backend(cfg: Settings, args: argparse.Namespace) -> str:
+    """YOLOX-S, unless an option works only with SSDLite."""
+    if cfg.appearance != "color":
+        reason = f"{cfg.appearance} appearance"
+    elif args.size is not None or cfg.size != 320:
+        reason = "the size setting"
+    elif args.cuda_byte_upload:
+        reason = "--cuda-byte-upload"
+    else:
+        return "yolox-s"
+    logging.info("Using the SSDLite detector, which %s needs", reason)
+    return "ssdlite"
 
 
 def main() -> int:
@@ -102,8 +116,8 @@ def main() -> int:
         p.add_argument(
             "--backend",
             choices=("ssdlite", *(f"yolox-{m}" for m in MODELS), "mock"),
-            default="ssdlite",
-            help="detector (default ssdlite); larger YOLOX models are slower and more accurate",
+            help="detector (default yolox-s, or ssdlite when another option needs it); "
+            "larger YOLOX models are slower and more accurate",
         )
         p.add_argument(
             "--input",
@@ -398,6 +412,7 @@ def main() -> int:
         if args.source != "webcam" and not Path(args.source).is_file():
             raise ValueError(f"Missing video: {args.source}")
         benchmark = args.command == "benchmark"
+        args.backend = args.backend or default_backend(cfg, args)
         if args.cuda_byte_upload and args.backend != "ssdlite":
             raise ValueError("Byte upload requires the SSDLite backend")
         yolox = args.backend.startswith("yolox-")

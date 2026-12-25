@@ -97,7 +97,15 @@ def doctor() -> dict[str, Any]:
         "python": platform.python_version(),
         "opencv": cv2.__version__,
     }
-    for name in ("numpy", "torch", "torchvision", "onnxruntime", "onnxruntime-gpu", "perceptloop"):
+    for name in (
+        "numpy",
+        "torch",
+        "torchvision",
+        "onnx",
+        "onnxruntime",
+        "onnxruntime-gpu",
+        "perceptloop",
+    ):
         try:
             result[name] = version(name)
         except PackageNotFoundError:

@@ -2,7 +2,7 @@
 
 This measures how well PerceptLoop detects and tracks cars and pedestrians in real driving video, using the [KITTI tracking benchmark](https://www.cvlibs.net/datasets/kitti/eval_tracking.php).
 
-**The best detector tested is YOLOX, given the whole wide frame at full resolution.** YOLOX-S scores 57.7 mean HOTA in 5.0 ms per frame on the A100, and YOLOX-L scores 59.3 in 9.5 ms. The default SSDLite320 scores 12.6 on the whole frame because it shrinks distant objects too much, or 49.0 in 10.3 ms with overlapping tiles. YOLOX is available in the C++ runtime and in the Python package (`--backend yolox-s`). Tiles are only in the C++ runtime.
+**The best detector tested is YOLOX, given the whole wide frame at full resolution.** YOLOX-S scores 57.7 mean HOTA in 5.0 ms per frame on the A100, and YOLOX-L scores 59.3 in 9.5 ms. SSDLite320, the default until 0.2.0, scores 12.6 on the whole frame because it shrinks distant objects too much, or 49.0 in 10.3 ms with overlapping tiles. YOLOX is available in the C++ runtime and in the Python package (`--backend yolox-s`). Tiles are only in the C++ runtime.
 
 These are results on part of KITTI's training set. They are not benchmark submissions and cannot be ranked against the KITTI leaderboard.
 
@@ -34,7 +34,7 @@ YOLOX was trained on COCO, like SSDLite. Neither model has been trained on KITTI
 
 | Detector and setting | Off | On, down to 0.1 |
 |---|---|---|
-| SSDLite, default (threshold 0.4, every track) | 12.6, 79 switches | 15.1, 60 switches |
+| SSDLite, untuned (threshold 0.4, every track) | 12.6, 79 switches | 15.1, 60 switches |
 | YOLOX-S at 640 × 224, default | 49.6, 353 switches | 49.5, 340 switches |
 | YOLOX-S at 1248 × 384, default | 54.6, 334 switches | 54.6, 324 switches |
 | YOLOX-S at 1248 × 384, tuned (threshold 0.6, confirmed and current tracks) | 57.7, 152 switches | 58.4, 138 switches |

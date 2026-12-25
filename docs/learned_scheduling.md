@@ -6,7 +6,7 @@ Use the [detector installation](../README.md) and [DAVIS and TrackEval setup](sc
 
 ```powershell
 Set-Location -LiteralPath 'C:\Users\shote\Documents\PerceptLoop'
-.\.venv\Scripts\perceptloop.exe run --source webcam --policy learned --value-model runs/value6/model.json --budget-hz 6 --warmup 5
+.\.venv\Scripts\perceptloop.exe run --source webcam --policy learned --value-model runs/value6/model.json --budget-hz 6 --warmup 5 --backend ssdlite
 ```
 
 To repeat the experiment, use a fresh output directory and keep the same working directory. For CPU collection add `--device cpu` to the first Python call. Evaluation uses the collection device.

@@ -4,7 +4,7 @@ The detector can now run while the caller predicts tracks and draws frames. Use 
 
 ```powershell
 Set-Location -LiteralPath 'C:\Users\shote\Documents\PerceptLoop'
-.\.venv\Scripts\perceptloop.exe run --source webcam --policy learned --value-model runs/robust7/spline.json --budget-hz 6 --async-inference --deadline-ms 250 --warmup 5
+.\.venv\Scripts\perceptloop.exe run --source webcam --policy learned --value-model runs/robust7/spline.json --budget-hz 6 --async-inference --deadline-ms 250 --warmup 5 --backend ssdlite
 ```
 
 With a local video use `benchmark --paced` for headless measurements. The [worker contract](architecture.md) covers the single outstanding request, timestamp compensation, memory and shutdown. An inference call may take several frames to finish. Initial outputs have no tracks until the first accepted measurement. The full policy in asynchronous mode submits whenever available. Use synchronous mode to run detection on every processed frame.

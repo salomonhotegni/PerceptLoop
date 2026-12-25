@@ -210,7 +210,8 @@ class YOLOX:
         except ImportError as exc:
             raise ImportError(
                 'YOLOX needs ONNX Runtime: pip install "perceptloop[yolox]", '
-                'or "perceptloop[yolox-cuda]" for an NVIDIA GPU'
+                'or "perceptloop[yolox-cuda]" for an NVIDIA GPU. '
+                "To use SSDLite on PyTorch instead, add --backend ssdlite"
             ) from exc
         self.runtime = onnxruntime
         self.name, self.size, self.confidence = name, size, cfg.detector_confidence

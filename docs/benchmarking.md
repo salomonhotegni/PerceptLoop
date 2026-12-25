@@ -23,7 +23,7 @@ Run from the checkout with the environment active. Save stdout JSON under ignore
 ```powershell
 python scripts/smoke.py --frames 120 --backend ssdlite --device cuda
 python scripts/smoke.py --frames 120 --backend ssdlite --device cpu
-perceptloop run --source webcam --headless --limit 120
+perceptloop run --source webcam --headless --limit 120 --backend ssdlite
 ```
 
 The smoke fixture generates 1280×720 MJPG with a moving rectangle at nominal 30 FPS and removes the temporary file. The default mock validates plumbing. Real detection on this clip measures a sparse workload. Neither establishes accuracy.

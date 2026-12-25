@@ -254,6 +254,8 @@ def main():
                 "-m",
                 "perceptloop",
                 "benchmark",
+                "--backend",
+                "ssdlite",
                 "--source",
                 str(video),
                 "--paced",

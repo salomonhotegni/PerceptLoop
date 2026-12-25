@@ -6,7 +6,7 @@
 
 PerceptLoop is a Python research tool for detecting and tracking objects in local video. It compares when to run a detector, how to keep tracks between detections, and when to retain observations in SQLite. Use it with a camera or a video file, or run a headless benchmark that reports frame counts, detector time, and frame age.
 
-- Run TorchVision SSDLite or YOLOX on CPU or CUDA. The mock backend provides a camera-free check with a generated video.
+- Run YOLOX or TorchVision SSDLite on CPU or CUDA. The mock backend provides a camera-free check with a generated video.
 - Compare full inference with fixed, motion-based, and resource-aware scheduling. Track objects between detector calls and count capture drops separately from deliberate skips.
 - Opt in to SQLite for object recall and scene queries, and ask free-form questions about a scene with a language model you choose. Treat inferred object returns and relationships as hypotheses.
 
@@ -15,11 +15,15 @@ PerceptLoop is a Python research tool for detecting and tracking objects in loca
 Use Python 3.11–3.13 in a virtual environment. Install the latest release from GitHub:
 
 ```bash
-python -m pip install "git+https://github.com/salomonhotegni/PerceptLoop.git@v0.2.0"
+python -m pip install "perceptloop[yolox] @ git+https://github.com/salomonhotegni/PerceptLoop.git@v0.3.0"
 perceptloop --version
 ```
 
-Or download `perceptloop-0.2.0-py3-none-any.whl` from the [latest release](https://github.com/salomonhotegni/PerceptLoop/releases/latest), verify it against `SHA256SUMS`, and run `python -m pip install perceptloop-0.2.0-py3-none-any.whl`. Either way installs the `perceptloop` command. To run real detection, add the detector packages as described in [Run SSDLite on your video](#run-ssdlite-on-your-video).
+This installs the `perceptloop` command and the packages for the default detector, YOLOX-S, on the CPU. For an NVIDIA GPU, see [Run on your video](#run-on-your-video).
+
+Or download `perceptloop-0.3.0-py3-none-any.whl` from the [latest release](https://github.com/salomonhotegni/PerceptLoop/releases/latest), verify it against `SHA256SUMS`, and run `python -m pip install "./perceptloop-0.3.0-py3-none-any.whl[yolox]"`.
+
+**Upgrading from 0.2.0:** the default detector changed from SSDLite to YOLOX-S, so install the `yolox` packages as above. To keep the old behavior, add `--backend ssdlite` to `run` and `benchmark`.
 
 ## Quickstart
 
@@ -48,54 +52,58 @@ python -m venv .venv
 
 Expect 30 captured, processed, and inferred frames with zero drops. The smoke check generates a temporary MJPEG clip and deletes it afterward. In the examples below, use your virtual environment's Python executable.
 
-## Run SSDLite on your video
+## Run on your video
 
-The project pins PyTorch 2.6.0 and TorchVision 0.21.0. Install the CPU builds using the commands below. For an NVIDIA setup compatible with CUDA 12.6, use the `cu126` index in place of `cpu` and run with `--device cuda`.
-
-```bash
-python -m pip install torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cpu
-python -m pip install ".[detector]"
-python -m perceptloop doctor
-python -m perceptloop run --source video.mp4 --device cpu --tracking
-```
-
-Replace `video.mp4` with a local video. Use `--source webcam` for a camera and `--headless` to skip display. On first inference, TorchVision downloads the COCO checkpoint unless it is cached. For disconnected use, place the [official checkpoint](https://download.pytorch.org/models/ssdlite320_mobilenet_v3_large_coco-a79551df.pth) in `.cache/checkpoints/` under its original filename. Use `PERCEPTLOOP_CACHE` to choose another cache directory. [Checkpoint digest and hardware profiles](docs/hardware_profiles.md)
-
-## Use YOLOX instead
-
-**Recommended for memory and narration:** `--backend yolox-s --keep-confidence 0.1`. On [100 indoor videos from a fixed camera](docs/indoor.md), this setup found 40% of the labelled objects, against 16% for the default SSDLite, and wrote 30% fewer narration lines.
-
-YOLOX finds small and distant objects that SSDLite misses. On [KITTI driving video](docs/kitti.md), YOLOX-S scored 57.7 mean HOTA with a large input and SSDLite 12.6. It runs on ONNX Runtime and does not need PyTorch.
+From the checkout, install the detector packages and run:
 
 ```bash
 python -m pip install ".[yolox]"         # CPU
 python -m pip install ".[yolox-cuda]"    # NVIDIA GPU with a driver for CUDA 13
-python -m perceptloop run --source video.mp4 --backend yolox-s --tracking
+python -m perceptloop doctor
+python -m perceptloop run --source video.mp4 --tracking
 ```
 
-Install only one of the two. Give `yolox-cuda` its own virtual environment, because its CUDA 13 libraries overwrite those of the CUDA build of PyTorch.
+Install only one of the two. Give `yolox-cuda` its own virtual environment, because its CUDA 13 libraries overwrite those of the CUDA build of PyTorch. With `yolox`, detection runs on the CPU even if the machine has a GPU. ONNX Runtime has no package for Intel Macs or for macOS before 14. There, use [SSDLite](#run-ssdlite-on-your-video).
 
-Choose `yolox-tiny`, `yolox-s`, `yolox-m` or `yolox-l`. The first run downloads the [official file](https://github.com/Megvii-BaseDetection/YOLOX/releases/tag/0.1.1rc0) (Apache-2.0, 20 to 220 MB) to `.cache/yolox/` or `PERCEPTLOOP_CACHE` and checks its digest. For disconnected use, put the file there yourself.
+Replace `video.mp4` with a local video. Use `--source webcam` for a camera and `--headless` to skip display. The default detector is YOLOX-S on ONNX Runtime. The first run downloads the [official file](https://github.com/Megvii-BaseDetection/YOLOX/releases/tag/0.1.1rc0) (Apache-2.0, 20 to 220 MB depending on the model) to `.cache/yolox/` or `PERCEPTLOOP_CACHE` and checks its digest. For disconnected use, put the file there yourself.
 
-By default the longer side of the frame is scaled to 640 pixels. For small objects or very wide video, raise it with `--input`, in multiples of 32:
+**Recommended for memory and narration:** add `--keep-confidence 0.1`. On [100 indoor videos from a fixed camera](docs/indoor.md), YOLOX-S with this option found 40% of the labelled objects. SSDLite, the default until 0.2.0, found 16% without it and wrote more narration lines.
 
-```bash
-python -m perceptloop run --source drive.mp4 --backend yolox-s --input 1248x384 --confidence 0.6 --tracking
-```
+### Choose a detector
 
-Median detector time on the 1280 × 720 demo video, one run each with the default input:
+Set `--backend` to `yolox-tiny`, `yolox-s`, `yolox-m`, `yolox-l` or `ssdlite`. Median detector time on the 1280 × 720 demo video, one run each with the default input:
 
 | Backend | A100 | CPU, 8 cores |
 |---|---|---|
-| `ssdlite` | 13.4 ms | 21 ms |
 | `yolox-tiny` | 5.2 ms | 17 ms |
-| `yolox-s` | 5.5 ms | 19 ms |
+| `yolox-s` (default) | 5.5 ms | 19 ms |
 | `yolox-m` | 7.1 ms | 34 ms |
 | `yolox-l` | 9.1 ms | 50 ms |
+| `ssdlite` | 13.4 ms | 21 ms |
 
-On 1,000 labelled 1280 × 720 frames from BDD100K dashcam videos, with the default input and a threshold of 0.4, YOLOX-S found 34% of the labelled objects and SSDLite 7%. About three quarters of the detections were correct for both (79% and 74%).
+By default YOLOX scales the longer side of the frame to 640 pixels. For small objects or very wide video, raise it with `--input`, in multiples of 32:
 
-YOLOX is not better on every video. On the demo video, which shows large drawn objects, YOLOX-S lost the teddy bear more often than SSDLite and `--narrate` wrote more lines. Try both on your own footage. YOLOX works with tracking, memory, narration and every policy. It runs in FP32 and does not support `--size`, `--cuda-byte-upload` or `--appearance hybrid` and `adaptive`, so add `--appearance color` to the `endurance` profile.
+```bash
+python -m perceptloop run --source drive.mp4 --input 1248x384 --confidence 0.6 --tracking
+```
+
+YOLOX finds small and distant objects that SSDLite misses. On [KITTI driving video](docs/kitti.md), YOLOX-S scored 57.7 mean HOTA with a large input and SSDLite 12.6. On 1,000 labelled 1280 × 720 frames from BDD100K dashcam videos, with the default input and a threshold of 0.4, YOLOX-S found 34% of the labelled objects and SSDLite 7%. About three quarters of the detections were correct for both (79% and 74%).
+
+YOLOX is not better on every video. On the demo video, which shows large drawn objects, YOLOX-S lost the teddy bear more often than SSDLite and `--narrate` wrote more lines. Try both on your own footage.
+
+YOLOX works with tracking, memory, narration and every policy, always in FP32. Hybrid and adaptive appearance, `--size` and `--cuda-byte-upload` need SSDLite. If you use one of them, or the `endurance` profile, without `--backend`, PerceptLoop selects SSDLite and says so.
+
+### Run SSDLite on your video
+
+SSDLite uses PyTorch 2.6.0 and TorchVision 0.21.0. Install the CPU builds using the commands below. For an NVIDIA setup compatible with CUDA 12.6, use the `cu126` index in place of `cpu` and run with `--device cuda`.
+
+```bash
+python -m pip install torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cpu
+python -m pip install ".[detector]"
+python -m perceptloop run --source video.mp4 --backend ssdlite --device cpu --tracking
+```
+
+On first inference, TorchVision downloads the COCO checkpoint unless it is cached. For disconnected use, place the [official checkpoint](https://download.pytorch.org/models/ssdlite320_mobilenet_v3_large_coco-a79551df.pth) in `.cache/checkpoints/` under its original filename. [Checkpoint digest and hardware profiles](docs/hardware_profiles.md)
 
 ## Record annotated video
 

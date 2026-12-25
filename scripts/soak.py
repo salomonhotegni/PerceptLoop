@@ -33,6 +33,8 @@ def trial(path: Path, root: Path, device: str, index: int, seconds: int) -> None
         "-m",
         "perceptloop",
         "benchmark",
+        "--backend",
+        "ssdlite",
         "--source",
         str(path),
         "--device",

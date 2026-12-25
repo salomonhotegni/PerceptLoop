@@ -6,7 +6,7 @@ From the repository root with the project environment and local SSDLite weights,
 
 ```powershell
 $py = '.\.venv\Scripts\python.exe'
-& $py -m perceptloop benchmark --source private/scene.avi --paced --warmup 5 --policy resource --async-inference --selective-recovery --robust-memory --long-reid-hours 2 --fast-retrieval --deadline-aware --deadline-ms 200 --event-driven
+& $py -m perceptloop benchmark --source private/scene.avi --paced --warmup 5 --policy resource --async-inference --selective-recovery --robust-memory --long-reid-hours 2 --fast-retrieval --deadline-aware --deadline-ms 200 --event-driven --backend ssdlite
 ```
 
 Use `--no-event-driven` or omit the flag for frame polling. YAML profiles can set `event_driven: true` together with `async_inference: true`. The policy works independently of crop selection and memory settings. See the [event and trace contract](architecture.md#event-driven-delivery).

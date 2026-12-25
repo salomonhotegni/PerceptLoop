@@ -11,6 +11,7 @@ import pytest
 from perceptloop import yolox
 from perceptloop.cli import main
 from perceptloop.core import Detection, settings
+from perceptloop.inference import MockDetector
 
 
 def raw(size, *found):
@@ -186,7 +187,7 @@ def test_cli_runs_memory_and_narration(video, tmp_path, monkeypatch, capsys):
         return fake(Session(), size=size)
 
     monkeypatch.setattr("perceptloop.cli.YOLOX", build)
-    argv = ["perceptloop", "benchmark", "--source", video, "--backend", "yolox-s"]
+    argv = ["perceptloop", "benchmark", "--source", video]  # YOLOX-S is the default.
     more = ["--input", "1248x384", "--db", str(tmp_path / "m.sqlite"), "--narrate"]
     for extra, used in (([], "auto"), (more, "1248x384")):
         monkeypatch.setattr(sys, "argv", argv + extra)
@@ -214,6 +215,31 @@ def test_cli_rejects_options_of_other_backends(video, monkeypatch, caplog, extra
     with caplog.at_level(logging.ERROR):
         assert main() == 1
     assert message in caplog.text
+
+
+@pytest.mark.parametrize(
+    "extra,reason",
+    [
+        (["--profile", "endurance", "--paced"], "adaptive appearance"),
+        (["--appearance", "hybrid"], "hybrid appearance"),
+        (["--size", "480"], "size"),
+        (["--config", "size.yaml"], "size"),
+        (["--cuda-byte-upload"], "--cuda-byte-upload"),
+    ],
+)
+def test_options_that_need_ssdlite_select_it(
+    video, tmp_path, monkeypatch, capsys, caplog, extra, reason
+):
+    (tmp_path / "size.yaml").write_text("size: 480\n")
+    monkeypatch.chdir(tmp_path)
+    detector = MockDetector()
+    detector.hybrid = True
+    monkeypatch.setattr("perceptloop.cli.SSDLite", lambda cfg, cuda_byte_upload: detector)
+    monkeypatch.setattr(sys, "argv", ["perceptloop", "benchmark", "--source", video, *extra])
+    with caplog.at_level(logging.INFO):
+        assert main() == 0
+    assert json.loads(capsys.readouterr().out)["backend"] == "ssdlite"
+    assert reason in caplog.text
 
 
 def graph(weight=1.0):

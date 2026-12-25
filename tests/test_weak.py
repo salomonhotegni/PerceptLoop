@@ -79,7 +79,7 @@ def test_cli_keeps_a_wavering_object(tmp_path, monkeypatch, capsys):
             return {}
 
     monkeypatch.setattr(cli, "SSDLite", Wavering)
-    argv = ["perceptloop", "benchmark", "--source", path, "--narrate"]
+    argv = ["perceptloop", "benchmark", "--source", path, "--backend", "ssdlite", "--narrate"]
     for extra, gone in (([], True), (["--keep-confidence", "0.1"], False)):
         monkeypatch.setattr(sys, "argv", argv + extra)
         assert cli.main() == 0

@@ -5,8 +5,8 @@
 From the checkout use the project environment. The study writes a new directory each time. The optional evaluator needs the separate [TrackEval environment](temporal_evaluation.md).
 
 ```powershell
-.\.venv\Scripts\perceptloop run --source webcam --policy resource --budget-hz 6 --warmup 5
-.\.venv\Scripts\perceptloop benchmark --source video.mp4 --policy resource --roi --trace runs/regions.jsonl
+.\.venv\Scripts\perceptloop run --source webcam --policy resource --budget-hz 6 --warmup 5 --backend ssdlite
+.\.venv\Scripts\perceptloop benchmark --source video.mp4 --policy resource --roi --trace runs/regions.jsonl --backend ssdlite
 .\.venv\Scripts\python scripts/budgets.py runs/study --eval-python .venv-eval\Scripts\python.exe
 .\.venv\Scripts\python scripts/resource_video.py .cache/vtest.avi runs/real
 .\.venv-eval\Scripts\python scripts/evaluate.py runs/real/crossing
