@@ -63,6 +63,8 @@ Replace `video.mp4` with a local video. Use `--source webcam` for a camera and `
 
 ## Use YOLOX instead
 
+**Recommended for memory and narration:** `--backend yolox-s --keep-confidence 0.1`. On [100 indoor videos from a fixed camera](docs/indoor.md), this setup found 40% of the labelled objects, against 16% for the default SSDLite, and wrote 30% fewer narration lines.
+
 YOLOX finds small and distant objects that SSDLite misses. On [KITTI driving video](docs/kitti.md), YOLOX-S scored 57.7 mean HOTA with a large input and SSDLite 12.6. It runs on ONNX Runtime and does not need PyTorch.
 
 ```bash
@@ -132,7 +134,7 @@ An object whose score wavers around the threshold keeps disappearing and coming 
 python -m perceptloop run --source video.mp4 --policy memory --db desk.sqlite --narrate --keep-confidence 0.1
 ```
 
-On the synthetic three-minute demo video, narration fell from 127 to 50 lines with SSDLite and from 156 to 66 with YOLOX-S, and the bear's scripted disappearances and return were still reported. The option is off by default. The effect on tracking accuracy is [small on KITTI](docs/kitti.md#weak-detections).
+On the synthetic three-minute demo video, narration fell from 127 to 50 lines with SSDLite and from 156 to 66 with YOLOX-S, and the bear's scripted disappearances and return were still reported. On [100 real indoor videos](docs/indoor.md) it halved the lines with YOLOX-S and kept objects under one identity more often, but a few more tracks matched no labelled object. The option is off by default. The effect on tracking accuracy is [small on KITTI](docs/kitti.md#weak-detections).
 
 ## Ask questions
 
@@ -209,6 +211,7 @@ python scripts/smoke.py --profile cpu
 - [Endurance protocol and measured limits](docs/endurance.md)
 - [C++ detector and tracker](docs/cpp_runtime.md) (in development)
 - [Accuracy on KITTI driving video](docs/kitti.md)
+- [Detection and memory on indoor video](docs/indoor.md)
 - [Contributor instructions](AGENTS.md)
 
 ## Release status and licensing

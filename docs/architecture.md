@@ -76,7 +76,7 @@ Video files that carry a rotation mark, as phone videos often do, are turned upr
 
 Without `--input`, each image is scaled so that its longer side is 640 pixels and padded to the next multiple of 32, so recovery and ROI crops get their own input shape. `--input` fixes one size for frames and crops. The result records the option as `input`. `size` in the configuration applies only to SSDLite. The backend runs in FP32 and warns when FP16 is requested. When CUDA is unavailable or out of memory, it warns and continues on the CPU, like SSDLite. It reports no allocator memory and has no appearance features, so hybrid and adaptive appearance are rejected.
 
-SSDLite stays the default. Earlier studies depend on it, and YOLOX has been compared for accuracy only on driving images: KITTI and 1,000 labelled BDD100K validation frames.
+SSDLite stays the default. YOLOX-S was more accurate on KITTI, on 1,000 labelled BDD100K frames and on [100 indoor videos](indoor.md), but earlier studies, the `endurance` profile and installs that have only PyTorch depend on SSDLite.
 
 ## Native runtime
 

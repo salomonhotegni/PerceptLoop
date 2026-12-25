@@ -1,0 +1,45 @@
+# Evaluation on indoor video
+
+This compares detectors and tracking options on the kind of scene that object memory is meant for: everyday objects filmed indoors by a fixed camera.
+
+**YOLOX-S with `--keep-confidence 0.1` is the best setup tested for memory and narration.** Compared with the default SSDLite setup, it finds more than twice as many labelled objects, splits each one into fewer identities and writes 30% fewer narration lines.
+
+## Results
+
+100 videos, 40 minutes, 71,268 frames and 11,667 labelled boxes. Every setup uses `--policy memory` with a database and narration, a threshold of 0.4 and the default input size.
+
+| Setup | Labelled boxes found | Tracks that match a label | Memory IDs per object | Time under the main memory ID | Narration lines per minute |
+|---|---|---|---|---|---|
+| SSDLite (default) | 16.5% | 75.4% | 2.9 | 67.0% | 211 |
+| SSDLite, `--keep-confidence 0.1` | 22.4% | 65.9% | 1.9 | 81.0% | 87 |
+| YOLOX-S | 33.5% | 74.8% | 2.5 | 74.5% | 299 |
+| YOLOX-S, `--keep-confidence 0.1` | 39.7% | 69.5% | 2.0 | 80.1% | 147 |
+
+- **YOLOX-S finds about twice as many objects as SSDLite**, with a similar share of matching tracks. The 95% interval for the gain is 14 to 20 points without the option and 14 to 21 with it. It writes more lines because it follows more objects.
+- **`--keep-confidence 0.1` halves the narration or better and keeps identities together.** The cost is a lower share of matching tracks: 3 to 7 points lower with YOLOX-S and 7 to 12 with SSDLite.
+- **There is much room to improve.** The best setup still misses 60% of the labelled boxes and gives an object two memory IDs on average. 147 lines per minute is too many to read as they appear.
+
+The built-in defaults are still SSDLite without `--keep-confidence`. Existing installs may have only PyTorch, the `endurance` profile and several options need SSDLite, and earlier studies depend on both defaults.
+
+## Method
+
+The data is the validation split of the [Perception Test](https://github.com/google-deepmind/perception_test) (Google DeepMind, CC BY 4.0). `scripts/indoor_eval.py` draws 100 videos at random from the 3,236 that have a fixed camera and at least three objects with a matching COCO class. No setting was tuned on them.
+
+Labels come about once per second. A track counts when it is confirmed, was seen by the latest detector call, has a matching class and overlaps the label with an IoU of at least 0.5. A glass may be a cup or a wine glass. People are left out. Intervals come from 500 resamplings of the videos.
+
+- **Not every object is labelled**, so a track without a matching label is not always wrong. The share of matching tracks is a lower bound on precision.
+- **Identities are only measured where an object was found.** Setups that find different objects are not compared on exactly the same ones.
+- Narration lines are counted, not checked one by one.
+
+## Run it
+
+The download is about 1.4 GB. The videos stay out of the repository.
+
+```bash
+python scripts/indoor_eval.py fetch data/perception_test
+python scripts/indoor_eval.py run data/perception_test runs/indoor ssdlite
+python scripts/indoor_eval.py run data/perception_test runs/indoor yolox-s-keep --backend yolox-s --keep-confidence 0.1
+python scripts/indoor_eval.py score data/perception_test runs/indoor ssdlite yolox-s-keep
+```
+
+`--shard 0/4` runs the first of four parts, so several processes can share the work.
