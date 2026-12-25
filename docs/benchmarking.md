@@ -35,6 +35,26 @@ The smoke fixture generates 1280×720 MJPG with a moving rectangle at nominal 30
 - Offline files block the producer and can show high queue latency. Paced playback schedules reads using nominal FPS and evicts old frames like a camera. Variable-rate timestamps are not reproduced. OpenCV may report a corrupt midstream file as EOF. Compare expected frame counts.
 - GPU metrics cover PyTorch allocator memory only. Context, other processes and driver buffers are outside these numbers. Compare initial and final device to catch fallback.
 
+## Real time with the default detector
+
+One run per row on 25 December 2026, with the three-minute synthetic 1280 × 720 demo video (5,400 frames) paced at 30 FPS. Every run kept a database and wrote narration, except the one marked tracking only. Memory runs used `--keep-confidence 0.1`. Frame age runs from a successful read to the end of processing, over the last 4,096 processed frames.
+
+| Device | Detector and policy | Processed | Dropped | Detector calls | Frame age p50 | p95 | p99 |
+|---|---|---|---|---|---|---|---|
+| A100, 4 CPU cores | YOLOX-S, memory | 5,394 | 6 (0.1%) | 1,950 | 12.4 ms | 59 ms | 88 ms |
+| A100, 4 CPU cores | YOLOX-S, every frame | 5,368 | 32 (0.6%) | 5,368 | 26.9 ms | 65 ms | 96 ms |
+| 4 CPU cores | YOLOX-S, memory | 5,026 | 374 (6.9%) | 1,773 | 34.7 ms | 112 ms | 134 ms |
+| 4 CPU cores | YOLOX-Tiny, memory | 5,106 | 294 (5.4%) | 1,676 | 36.7 ms | 103 ms | 118 ms |
+| 8 CPU cores | YOLOX-S, memory | 4,800 | 600 (11.1%) | 1,768 | 39.1 ms | 113 ms | 145 ms |
+| 8 CPU cores | YOLOX-S, every frame, tracking only | 4,214 | 1,186 (22.0%) | 4,214 | 65.1 ms | 136 ms | 151 ms |
+
+The CPU is an AMD EPYC 9334. The six runs went at the same time on separate cores, so they shared memory bandwidth and cache. Eight cores did no better than four here, and the reason was not investigated. On a CPU, use the memory policy: detection on every frame does not keep up at 30 FPS. These figures say nothing about accuracy or about other hardware.
+
+```bash
+taskset -c 0-3 perceptloop benchmark --source scene.mp4 --paced --profile cpu --warmup 5 \
+  --policy memory --keep-confidence 0.1 --db scene.sqlite --narrate events.txt
+```
+
 ## Local observations on 13 December 2026
 
 One short run per row on the [local profile](hardware_profiles.md), SSDLite COCO_V1 FP32, 320 input, threshold 0.4, queue 2. Latencies are milliseconds.

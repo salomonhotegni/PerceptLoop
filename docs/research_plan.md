@@ -1,5 +1,7 @@
 # Research plan
 
+This is the original plan. The project has since grown to include event narration, questions answered by a language model, a [C++ runtime](cpp_runtime.md), and evaluation on [driving](kitti.md) and [indoor](indoor.md) video. The [roadmap](development_roadmap.md) records what was done.
+
 Can memory reliability improve tracking and discovery at a fixed measured inference budget beyond motion and tracker uncertainty alone? This is a hypothesis. No novelty is claimed.
 
 Initial reference points are [Deep Feature Flow](https://arxiv.org/abs/1611.07715) for keyframe feature propagation, [ByteTrack](https://arxiv.org/abs/2110.06864) for associating low-confidence observations and [XMem](https://arxiv.org/abs/2207.07115) for long-video segmentation memory. These address different tasks. A direct scheduling comparison still requires a common detector, action set and cost definition.

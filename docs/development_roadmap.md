@@ -1,5 +1,7 @@
 # Development roadmap
 
+PerceptLoop detects, tracks and remembers objects in live or recorded video. The current work covers the YOLOX detectors, the [C++ runtime](cpp_runtime.md) and evaluation on [driving](kitti.md) and [indoor](indoor.md) video, listed as item 21 under [Phase 2 follow-up](#phase-2-follow-up). The sections before it record the earlier studies in the order they were written.
+
 The [embedding study](embeddings.md) separated detector misses from threshold failures. ShuffleNetV2 recovered more pairs than color in this pilot but falsely linked different cars. Next evaluate selective reranking of ambiguous object matches, using independent sessions, a fixed false-link budget and measured latency per scene.
 
 The [scene memory pilot](scene_memory.md) adds spatial and temporal queries. The [gallery experiment](gallery.md) found no extra recoveries with four slots versus one on the sampled clips. Next distinguish missed detections, fragmented tracks, weak confidence and rejected matches. Evaluate independent sessions with controlled lighting changes and visually similar distractors before changing defaults.

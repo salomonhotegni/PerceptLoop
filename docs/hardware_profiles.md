@@ -11,7 +11,7 @@ nvidia-smi reported NVIDIA RTX 500 Ada Generation Laptop GPU, compute capability
 | endurance | Automatic device, FP32, paced or live SSDLite with adaptive memory | same | 2 |
 | a100 | CUDA autocast FP16 | same | 4 |
 
-The A100 profile is untested. All profiles use batch one. CPU fallback forces FP32. Test --precision fp16 per device and compare accuracy before adoption. BF16, TensorRT and server access have not been evaluated. Monitor total device pressure separately with nvidia-smi.
+The `a100` profile has not shown a benefit. In matched runs on an A100, neither FP16 nor its four-frame queue met the acceptance gates, so `local_4gb` is recommended there too ([details](development_roadmap.md#phase-2-follow-up)). Its FP16 setting affects only SSDLite. All profiles use batch one. CPU fallback forces FP32. Test --precision fp16 per device and compare accuracy before adoption. BF16 has not been evaluated. TensorRT is available only in the [C++ runtime](cpp_runtime.md). Monitor total device pressure separately with nvidia-smi.
 
 ## Detector decision
 

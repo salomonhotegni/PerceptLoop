@@ -4,11 +4,15 @@
 [![Python 3.11–3.13](https://img.shields.io/badge/python-3.11%E2%80%933.13-blue)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-PerceptLoop is a Python research tool for detecting and tracking objects in local video. It compares when to run a detector, how to keep tracks between detections, and when to retain observations in SQLite. Use it with a camera or a video file, or run a headless benchmark that reports frame counts, detector time, and frame age.
+PerceptLoop detects, tracks and remembers objects in live or recorded video, in real time. It can describe events as they happen and answer questions about what it saw. It is a research prototype for studying when to run a detector, how to keep tracks between detections, and what to retain in memory.
 
-- Run YOLOX or TorchVision SSDLite on CPU or CUDA. The mock backend provides a camera-free check with a generated video.
-- Compare full inference with fixed, motion-based, and resource-aware scheduling. Track objects between detector calls and count capture drops separately from deliberate skips.
-- Opt in to SQLite for object recall and scene queries, and ask free-form questions about a scene with a language model you choose. Treat inferred object returns and relationships as hypotheses.
+**Real time, measured.** On a three-minute 1280 × 720 video played at 30 frames per second, with the default YOLOX-S detector, memory and narration on, PerceptLoop processed 5,394 of 5,400 frames on an NVIDIA A100, half of them within 12 ms of being read. On 4 CPU cores it processed 93% of the frames, half within 35 ms. When it cannot keep up, it drops old frames, counts them and stays live. [Conditions and more results](docs/benchmarking.md#real-time-with-the-default-detector)
+
+- **Detect and track.** Run YOLOX or TorchVision SSDLite on CPU or CUDA, on every frame or only when needed, with fixed, motion-based or resource-aware scheduling. Capture drops are counted separately from deliberate skips.
+- **Remember.** Opt in to SQLite to recall objects and query a scene. Inferred object returns and relationships are hypotheses.
+- **Narrate and ask.** Get a plain-language line per event as the video plays, and ask free-form questions with a language model you choose.
+- **Measure.** Benchmark frame age, drops and detector time on your own video. Accuracy is evaluated on [driving](docs/kitti.md) and [indoor](docs/indoor.md) video.
+- **Run in C++ (experimental).** The [C++ runtime](docs/cpp_runtime.md) has the detector and tracker on ONNX Runtime and TensorRT. It is not in the Python package.
 
 ## Install
 
@@ -76,10 +80,12 @@ Set `--backend` to `yolox-tiny`, `yolox-s`, `yolox-m`, `yolox-l` or `ssdlite`. M
 | Backend | A100 | CPU, 8 cores |
 |---|---|---|
 | `yolox-tiny` | 5.2 ms | 17 ms |
-| `yolox-s` (default) | 5.5 ms | 19 ms |
-| `yolox-m` | 7.1 ms | 34 ms |
-| `yolox-l` | 9.1 ms | 50 ms |
-| `ssdlite` | 13.4 ms | 21 ms |
+| `yolox-s` (default) | 5.5 ms | 24 ms |
+| `yolox-m` | 7.1 ms | 54 ms |
+| `yolox-l` | 9.1 ms | 105 ms |
+| `ssdlite` | 13.4 ms | 18 ms |
+
+With fewer cores YOLOX is slower: `yolox-s` takes about 37 ms on 4 cores and 70 ms on 2. The CPU column shipped with 0.3.0 was too low for YOLOX-S, M and L, because ONNX Runtime had used more than 8 cores.
 
 By default YOLOX scales the longer side of the frame to 640 pixels. For small objects or very wide video, raise it with `--input`, in multiples of 32:
 
@@ -87,7 +93,7 @@ By default YOLOX scales the longer side of the frame to 640 pixels. For small ob
 python -m perceptloop run --source drive.mp4 --input 1248x384 --confidence 0.6 --tracking
 ```
 
-YOLOX finds small and distant objects that SSDLite misses. On [KITTI driving video](docs/kitti.md), YOLOX-S scored 57.7 mean HOTA with a large input and SSDLite 12.6. On 1,000 labelled 1280 × 720 frames from BDD100K dashcam videos, with the default input and a threshold of 0.4, YOLOX-S found 34% of the labelled objects and SSDLite 7%. About three quarters of the detections were correct for both (79% and 74%).
+YOLOX finds small and distant objects that SSDLite misses. On [KITTI driving video](docs/kitti.md), YOLOX-S scored 57.7 mean HOTA and SSDLite 17.7, both on the whole frame with tuned settings, and YOLOX-S with a large input. On 1,000 labelled 1280 × 720 frames from BDD100K dashcam videos, with the default input and a threshold of 0.4, YOLOX-S found 34% of the labelled objects and SSDLite 7%. About three quarters of the detections were correct for both (79% and 74%).
 
 YOLOX is not better on every video. On the demo video, which shows large drawn objects, YOLOX-S lost the teddy bear more often than SSDLite and `--narrate` wrote more lines. Try both on your own footage.
 
@@ -217,7 +223,7 @@ python scripts/smoke.py --profile cpu
 - [Architecture and runtime contracts](docs/architecture.md)
 - [Research plan and roadmap](docs/development_roadmap.md)
 - [Endurance protocol and measured limits](docs/endurance.md)
-- [C++ detector and tracker](docs/cpp_runtime.md) (in development)
+- [C++ detector and tracker](docs/cpp_runtime.md) (experimental)
 - [Accuracy on KITTI driving video](docs/kitti.md)
 - [Detection and memory on indoor video](docs/indoor.md)
 - [Contributor instructions](AGENTS.md)

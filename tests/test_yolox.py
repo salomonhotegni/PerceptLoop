@@ -242,6 +242,15 @@ def test_options_that_need_ssdlite_select_it(
     assert reason in caplog.text
 
 
+def test_threads_follow_the_allowed_cpus(monkeypatch):
+    monkeypatch.setattr("os.cpu_count", lambda: 8)
+    for allowed, threads in ((range(2), 2), (range(8), 0)):
+        monkeypatch.setattr("os.sched_getaffinity", lambda _, a=allowed: set(a), raising=False)
+        assert yolox.cpu_limit() == threads
+    monkeypatch.delattr("os.sched_getaffinity")
+    assert yolox.cpu_limit() == 0
+
+
 def graph(weight=1.0):
     """A tiny graph with the fixed input and the Reshape that the released files have."""
     onnx = pytest.importorskip("onnx")

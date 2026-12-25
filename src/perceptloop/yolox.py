@@ -194,6 +194,15 @@ def released(name: str) -> bytes:
     return data
 
 
+def cpu_limit() -> int:
+    """Threads for a process that may use only some CPUs, or 0 for ONNX Runtime's default.
+
+    The default starts a thread on every physical core, even outside the allowed CPUs.
+    """
+    allowed = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else 0
+    return allowed if allowed < (os.cpu_count() or 1) else 0
+
+
 class YOLOX:
     """Runs in FP32 on CPU or CUDA. The input follows the image shape unless size is given."""
 
@@ -232,6 +241,7 @@ class YOLOX:
     def _open(self) -> None:
         options = self.runtime.SessionOptions()
         options.log_severity_level = 3
+        options.intra_op_num_threads = cpu_limit()
         providers = ["CPUExecutionProvider"]
         if self.device == "cuda":
             providers.insert(0, "CUDAExecutionProvider")
