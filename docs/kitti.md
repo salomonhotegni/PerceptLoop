@@ -2,7 +2,7 @@
 
 This measures how well PerceptLoop detects and tracks cars and pedestrians in real driving video, using the [KITTI tracking benchmark](https://www.cvlibs.net/datasets/kitti/eval_tracking.php).
 
-**The best detector tested is YOLOX, given the whole wide frame at full resolution.** YOLOX-S scores 57.7 mean HOTA in 5.0 ms per frame on the A100, and YOLOX-L scores 59.3 in 9.5 ms. The default SSDLite320 scores 12.6 on the whole frame because it shrinks distant objects too much, or 49.0 in 10.3 ms with overlapping tiles. YOLOX and tiles are only in the C++ runtime. The Python package does not have them yet.
+**The best detector tested is YOLOX, given the whole wide frame at full resolution.** YOLOX-S scores 57.7 mean HOTA in 5.0 ms per frame on the A100, and YOLOX-L scores 59.3 in 9.5 ms. The default SSDLite320 scores 12.6 on the whole frame because it shrinks distant objects too much, or 49.0 in 10.3 ms with overlapping tiles. YOLOX is available in the C++ runtime and in the Python package (`--backend yolox-s`). Tiles are only in the C++ runtime.
 
 These are results on part of KITTI's training set. They are not benchmark submissions and cannot be ranked against the KITTI leaderboard.
 
@@ -23,6 +23,7 @@ Nine held-out sequences, 2,981 frames, C++ detector and tracker. Threshold and o
 - **TensorRT makes YOLOX-S faster at the same accuracy.** It takes 3.9 ms in FP32 and 3.4 ms in FP16, with mean HOTA within 0.01 points. See [the C++ runtime](cpp_runtime.md#tensorrt).
 - **Settings matter.** The YOLOX-S result uses `--confidence 0.6` and ignores tracks that are unconfirmed or were just missed. At the default threshold of 0.4 with every track kept, YOLOX-S scores 54.6, and SSDLite with tiles scores 49.0.
 - **Input size.** All YOLOX models used `--input 1248x384`, close to the size of a KITTI frame. On the tuning sequences, YOLOX-M scored 53.4 at that size, 49.8 at 640 × 224 and 53.8 at 1856 × 576.
+- **Default input of the Python package.** The package scales the longer side to 640 pixels, which is 640 × 224 here. YOLOX-S then scores 49.6 at threshold 0.4 with every track kept, against 54.6 at 1248 × 384. With tuned settings it scores 50.5 against 57.7. Pass `--input 1248x384` for video like this. These scores use the C++ detector, which gave the same detections as the Python one on 180 frames.
 - **Pedestrians.** 431 of the 920 wrong pedestrian boxes from YOLOX-S are on cyclists, which KITTI labels as a separate class.
 
 YOLOX was trained on COCO, like SSDLite. Neither model has been trained on KITTI. Training on driving data would probably help, but has not been tried.

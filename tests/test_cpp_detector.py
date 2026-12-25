@@ -6,6 +6,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from perceptloop import yolox
+
 ROOT = Path(__file__).parents[1]
 
 
@@ -28,14 +30,6 @@ def reference(monkeypatch):
     import ssd_reference
 
     return ssd_reference
-
-
-@pytest.fixture
-def yolox(monkeypatch):
-    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
-    import yolox_reference
-
-    return yolox_reference
 
 
 def run(binary, data, *args):
@@ -174,7 +168,7 @@ def test_merge_rules(binary):
 
 @pytest.mark.parametrize("shape", [(375, 1242), (640, 640), (480, 854), (90, 60), (1, 1)])
 @pytest.mark.parametrize("size", [(384, 1248), (640, 640), (224, 640)])
-def test_yolox_preprocess_matches_reference(binary, yolox, shape, size):
+def test_yolox_preprocess_matches_reference(binary, shape, size):
     image = np.random.default_rng(1).integers(0, 256, (*shape, 3), dtype=np.uint8)
     args = (shape[1], shape[0], size[1], size[0])
     out = np.frombuffer(run(binary, image.tobytes(), "yolox-preprocess", *args), np.float32)
@@ -185,7 +179,7 @@ def test_yolox_preprocess_matches_reference(binary, yolox, shape, size):
 
 @pytest.mark.parametrize("threshold", [0.4, 0.05])
 @pytest.mark.parametrize("size, shape", [((384, 1248), (375, 1242)), ((224, 640), (480, 854))])
-def test_yolox_postprocess_matches_reference(binary, yolox, size, shape, threshold):
+def test_yolox_postprocess_matches_reference(binary, size, shape, threshold):
     count = sum(size[0] // s * (size[1] // s) for s in (8, 16, 32))
     for seed in range(5):
         rng = np.random.default_rng(seed)

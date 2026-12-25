@@ -18,6 +18,7 @@ from torch import nn
 
 from perceptloop.core import settings
 from perceptloop.inference import SSDLite
+from perceptloop.yolox import free_batch
 
 
 class Core(nn.Module):
@@ -65,30 +66,6 @@ def match(reference: list, candidate: list) -> dict:
         score_error = max(score_error, abs(score - best[2]))
     unmatched = missing + [r[2] for r in left]
     return {"box_px": box_error, "score": score_error, "unmatched": unmatched}
-
-
-def free_batch(graph) -> None:
-    """Accept any batch size in a graph traced with one image.
-
-    Exporting with dynamic axes instead adds shape arithmetic, which runs on the CPU.
-    """
-    from onnx import numpy_helper
-
-    constants = {t.name: t for t in graph.graph.initializer}
-    for node in graph.graph.node:
-        if node.op_type == "Constant":
-            constants[node.output[0]] = node.attribute[0].t
-    for node in graph.graph.node:
-        if node.op_type == "Reshape":
-            tensor = constants[node.input[1]]
-            shape = numpy_helper.to_array(tensor).copy()
-            if shape[0] not in (0, 1):
-                raise ValueError(f"{node.name} does not keep the batch dimension")
-            shape[0] = 0  # copy the size from the input
-            tensor.CopyFrom(numpy_helper.from_array(shape, tensor.name))
-    for value in (*graph.graph.input, *graph.graph.output):
-        value.type.tensor_type.shape.dim[0].dim_param = "batch"
-    del graph.graph.value_info[:]
 
 
 def export(core: Core, labels: list[str], path: Path) -> None:

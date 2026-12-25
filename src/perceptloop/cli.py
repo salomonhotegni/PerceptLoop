@@ -16,6 +16,7 @@ from .episodes import Episodes
 from .inference import MockDetector, SSDLite, doctor
 from .pipeline import run
 from .scene import KINDS, export, query
+from .yolox import MODELS, YOLOX, parse_input
 
 
 def main() -> int:
@@ -98,7 +99,17 @@ def main() -> int:
         p.add_argument("--config", type=Path)
         p.add_argument("--device", choices=("cpu", "cuda", "auto"))
         p.add_argument("--precision", choices=("fp32", "fp16"))
-        p.add_argument("--backend", choices=("ssdlite", "mock"), default="ssdlite")
+        p.add_argument(
+            "--backend",
+            choices=("ssdlite", *(f"yolox-{m}" for m in MODELS), "mock"),
+            default="ssdlite",
+            help="detector (default ssdlite); larger YOLOX models are slower and more accurate",
+        )
+        p.add_argument(
+            "--input",
+            metavar="WIDTHxHEIGHT",
+            help="YOLOX network input in multiples of 32 (default: the frame scaled to 640)",
+        )
         for key in ("size", "width", "height", "buffer"):
             p.add_argument("--" + key, type=int)
         p.add_argument("--confidence", type=float)
@@ -383,13 +394,20 @@ def main() -> int:
         benchmark = args.command == "benchmark"
         if args.cuda_byte_upload and args.backend != "ssdlite":
             raise ValueError("Byte upload requires the SSDLite backend")
+        yolox = args.backend.startswith("yolox-")
+        if yolox and args.size is not None:
+            raise ValueError("--size applies to SSDLite. Use --input WIDTHxHEIGHT with YOLOX")
+        if args.input is not None and not yolox:
+            raise ValueError("--input requires a YOLOX backend")
+        size = parse_input(args.input) if args.input is not None else None
         if args.warmup_preview and (args.source == "webcam" or args.warmup <= 0):
             raise ValueError("Preview warmup requires a local video file and positive warmup count")
-        detector = (
-            MockDetector()
-            if args.backend == "mock"
-            else SSDLite(cfg, cuda_byte_upload=args.cuda_byte_upload)
-        )
+        if yolox:
+            detector = YOLOX(cfg, args.backend.removeprefix("yolox-"), size)
+        elif args.backend == "mock":
+            detector = MockDetector()
+        else:
+            detector = SSDLite(cfg, cuda_byte_upload=args.cuda_byte_upload)
         result = run(
             args.source,
             cfg,
@@ -410,6 +428,8 @@ def main() -> int:
         )
         if args.cuda_byte_upload:
             result["cuda_byte_upload"] = True
+        if yolox:
+            result["input"] = args.input or "auto"
         if benchmark:
             result["environment"] = doctor()
         print(json.dumps(result, indent=2))

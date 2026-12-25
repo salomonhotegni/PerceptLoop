@@ -41,7 +41,7 @@ curl -L --create-dirs -o .cache/yolox/yolox_s.onnx https://github.com/Megvii-Bas
 .venv-onnx/bin/python scripts/prepare_yolox.py .cache/yolox/yolox_s.onnx .cache/onnx/yolox_s.onnx
 ```
 
-Pass the result to `perceptloop-run --model`. `--input WIDTHxHEIGHT` sets the size of the network input, 640x640 by default. Both sides must be multiples of 32. The image keeps its aspect ratio, so choose a shape close to the video, for example `--input 1248x384` for KITTI. `scripts/yolox_reference.py` is the reference for the image transform and box decoding.
+Pass the result to `perceptloop-run --model`. `--input WIDTHxHEIGHT` sets the size of the network input, 640x640 by default. Both sides must be multiples of 32. The image keeps its aspect ratio, so choose a shape close to the video, for example `--input 1248x384` for KITTI. `src/perceptloop/yolox.py` is the reference for the image transform and box decoding.
 
 ## Build the tracker
 
