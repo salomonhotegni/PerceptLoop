@@ -259,6 +259,19 @@ def main() -> int:
             "--limit", type=int, default=0, help="maximum processed frames (0 unlimited)"
         )
         p.add_argument(
+            "--fixed-camera",
+            action=argparse.BooleanOptionalAction,
+            default=None,
+            help="The camera does not move: with memory, an object that comes back to the same "
+            "place within 30 seconds keeps its ID",
+        )
+        p.add_argument(
+            "--narrate-after",
+            type=float,
+            metavar="SECONDS",
+            help="narrate a change once it has lasted this long (default 2)",
+        )
+        p.add_argument(
             "--narrate",
             nargs="?",
             const="-",
@@ -374,6 +387,8 @@ def main() -> int:
                     "buffer",
                     "confidence",
                     "keep_confidence",
+                    "fixed_camera",
+                    "narrate_after",
                     "device",
                     "precision",
                     "tracking",

@@ -4,6 +4,7 @@ import json
 from collections import Counter
 from contextlib import nullcontext
 from pathlib import Path
+from sqlite3 import Row
 from time import perf_counter, time
 
 import cv2
@@ -22,6 +23,8 @@ from .tracking import Box, Track, covered, iou
 MIN_CONFIDENCE = 0.55
 MIN_SIMILARITY = 0.90
 MARGIN = 0.08
+PLACE_IOU = 0.5
+PLACE_SIMILARITY = 0.6
 
 
 def descriptor(image: Image, box: Box) -> np.ndarray | None:
@@ -160,6 +163,33 @@ class ObjectMemory:
                 self.store.bound(self.cfg, set(self.links.values()))
 
         self.last_update_ms = (perf_counter() - started) * 1000
+
+    def _same_place(
+        self, t: float, track: Track, vector: np.ndarray | None, rows: dict[int, Row]
+    ) -> tuple[int, float | None] | None:
+        """The recently lost object of this class whose last box the track covers, if any.
+
+        Needs a camera that does not move. Unlike a match by color, it accepts low scores.
+        """
+        reserved = set(self.links.values())
+        best = None
+        for oid, row in rows.items():
+            if (
+                row["label"] != track.label
+                or oid in reserved
+                or row["session"] != self.store.session
+                or not 0 <= t - row["source_s"] <= self.cfg.reid_seconds
+            ):
+                continue
+            overlap = iou(json.loads(row["box"]), track.measurement)
+            similarity = None
+            if vector is not None and row["descriptor"] is not None:
+                similarity = min(1.0, float(vector @ np.frombuffer(row["descriptor"], dtype="<f4")))
+                if similarity < PLACE_SIMILARITY:
+                    continue
+            if overlap >= PLACE_IOU and (best is None or overlap > best[0]):
+                best = overlap, oid, similarity
+        return best and best[1:]
 
     def _defer(
         self, track: Track, t: float, score: float | None, evidence: dict[str, object]
@@ -329,6 +359,11 @@ class ObjectMemory:
                         del self.links[s.id]
                         oid = None
                         kind = "uncertain"
+            elif self.cfg.fixed_camera and (found := self._same_place(t, s, vector, rows)):
+                oid, score = found
+                proposals[oid] += 1
+                kind = "reappeared"
+                self.events["same_place"] += 1
             elif vector is not None and s.last_confidence >= MIN_CONFIDENCE:
                 matches = sorted(
                     (

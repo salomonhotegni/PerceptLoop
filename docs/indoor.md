@@ -17,9 +17,29 @@ This compares detectors and tracking options on the kind of scene that object me
 
 - **YOLOX-S finds about twice as many objects as SSDLite**, with a similar share of matching tracks. The 95% interval for the gain is 14 to 20 points without the option and 14 to 21 with it. It writes more lines because it follows more objects.
 - **`--keep-confidence 0.1` halves the narration or better and keeps identities together.** The cost is a lower share of matching tracks: 3 to 7 points lower with YOLOX-S and 7 to 12 with SSDLite.
-- **There is much room to improve.** The best setup still misses 60% of the labelled boxes and gives an object two memory IDs on average. 147 lines per minute is too many to read as they appear.
+- **There is much room to improve.** The best setup still misses 60% of the labelled boxes and gives an object two memory IDs on average. 147 lines per minute is too many to read as they appear. The next section reduces both.
 
 YOLOX-S became the default detector in 0.3.0. `--keep-confidence` is still off by default because it turns tracking on and lowers the share of matching tracks, so add it for memory and narration.
+
+## Narration and fixed cameras
+
+The table above was measured with release 0.3.0. On other videos of the same dataset, 57% of its narration lines said that something had disappeared, usually twice for one disappearance. 41% of the new identities went to an object of the same class in the same place as one lost shortly before. Two changes address this. Narration now waits until a change has lasted two seconds (`--narrate-after`), and `--fixed-camera` lets an object that comes back to the same place within 30 seconds keep its identity.
+
+The same 100 videos, YOLOX-S with `--keep-confidence 0.1`:
+
+| | 0.3.0 | Two-second wait | Wait and `--fixed-camera` |
+|---|---|---|---|
+| Narration lines per minute | 147 | 41 | 36 |
+| Memory IDs per object | 2.0 | 2.0 | 1.4 |
+| Time under the main memory ID | 80.1% | 80.1% | 90.0% |
+| Memory IDs that cover two labelled objects | 1.7% | 1.7% | 2.4% |
+| Steadily found objects that are announced | 100% | 100% | 100% |
+
+- **The wait removes 72% of the lines.** The 95% interval is 92 to 122 fewer lines per minute. Objects or gaps shorter than two seconds are no longer mentioned, and lines appear two seconds late.
+- **`--fixed-camera` lowers the IDs per object by 0.4 to 0.7** (95% interval). Joining two different objects by mistake may become slightly more common. The interval for that change is −0.1 to 1.8 points.
+- An object counts as steadily found when it was matched in at least three labelled frames, about three seconds. Boxes found and matching tracks do not change.
+
+The settings were chosen on 100 other videos, drawn from the same dataset with `fetch --exclude`. There, a wait of three seconds left 6% of the steadily found objects unannounced, against 2% for two seconds. Accepting a box overlap of 0.3 instead of 0.5 for `--fixed-camera` raised wrongly joined IDs from 2.9% to 5.4%. The 100 videos in the table were run once, with the settings fixed.
 
 ## Method
 
@@ -39,7 +59,9 @@ The download is about 1.4 GB. The videos stay out of the repository.
 python scripts/indoor_eval.py fetch data/perception_test
 python scripts/indoor_eval.py run data/perception_test runs/indoor ssdlite
 python scripts/indoor_eval.py run data/perception_test runs/indoor yolox-s-keep --backend yolox-s --keep-confidence 0.1
-python scripts/indoor_eval.py score data/perception_test runs/indoor ssdlite yolox-s-keep
+python scripts/indoor_eval.py run data/perception_test runs/indoor fixed --backend yolox-s --keep-confidence 0.1 --fixed-camera
+python scripts/indoor_eval.py score data/perception_test runs/indoor ssdlite yolox-s-keep fixed
+python scripts/indoor_eval.py fetch data/perception_tune --exclude data/perception_test  # other videos for tuning
 ```
 
 `--shard 0/4` runs the first of four parts, so several processes can share the work.

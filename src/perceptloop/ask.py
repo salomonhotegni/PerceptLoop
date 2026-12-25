@@ -70,8 +70,8 @@ contact or distance.
 overlapped by less than half (IoU below 0.5). missing = two full-frame detections in a \
 row did not find a tracked object. recovered = found again in the same place after \
 missing. track_lost = tracking stopped, which does not prove the object left. \
-reappeared = a new track was matched to a remembered object by color, a proposal that \
-can be wrong. long_return = the same kind of tentative match after a long gap. \
+reappeared = a new track was matched to a remembered object by color or, for a fixed \
+camera, by place, a proposal that can be wrong. long_return = the same kind of tentative match after a long gap. \
 uncertain = a new ID was given because the match was ambiguous.
 - Status is the latest recorded state, not proof that the object is there now. Labels \
 come from a detector and can be wrong. People are never recorded."""

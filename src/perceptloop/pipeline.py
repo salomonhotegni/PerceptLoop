@@ -134,6 +134,8 @@ def run(
             store = Episodes(db, create=True)
             stack.callback(store.close)
             memory = ObjectMemory(store, cfg)
+        if cfg.fixed_camera and memory is None:
+            raise ValueError("--fixed-camera needs object memory. Add --policy memory or --db")
         output = stack.enter_context(trace.open("x", encoding="utf-8")) if trace else None
         narration = None
         if narrate is not None:
@@ -247,7 +249,11 @@ def _process(
         or narration is not None
         else None
     )
-    narrator = Narrator(narration, live=stream.live) if narration is not None else None
+    narrator = (
+        Narrator(narration, live=stream.live, settle=cfg.narrate_after)
+        if narration is not None
+        else None
+    )
     if tracker and not stream.live and not 0 < stream.fps <= 1000:
         raise ValueError("Temporal policies require valid file FPS")
     reasons: Counter[str] = Counter()
@@ -513,6 +519,8 @@ def _process(
         end = perf_counter()
         cpu_seconds = process_time() - cpu_start
         captured, dropped = stream.captured, stream.dropped
+        if narrator:
+            narrator.close()
         if writer is not None:
             writer.release()
         if not headless:

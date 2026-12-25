@@ -13,6 +13,7 @@ import bz2
 import io
 import json
 import random
+import re
 import struct
 import urllib.request
 import zipfile
@@ -52,6 +53,10 @@ CLASSES = {name: {name} for name in SAME} | {
     "purse": {"handbag"},
     "ball": {"sports ball"},
 }
+
+
+# Narration lines that introduce a memory object.
+ARRIVAL = re.compile(r"#(\d+) (?:appeared|reappeared|may have returned|is back)")
 
 
 def objects(video: dict) -> Iterator[tuple[dict, set[str]]]:
@@ -103,10 +108,12 @@ def fetch(args: argparse.Namespace) -> None:
         with urllib.request.urlopen(URL + labels.name, timeout=300) as response:
             labels.write_bytes(response.read())
     data = json.loads(zipfile.ZipFile(labels).read("all_valid.json"))
+    used = set(json.loads((args.exclude / "chosen.json").read_text())) if args.exclude else set()
     eligible = sorted(
         k
         for k, v in data.items()
-        if not v["metadata"]["is_camera_moving"]
+        if k not in used
+        and not v["metadata"]["is_camera_moving"]
         and sum(len(o["frame_ids"]) >= 5 for o, _ in objects(v)) >= 3
     )
     chosen = sorted(random.Random(0).sample(eligible, args.count))
@@ -141,7 +148,13 @@ def run(args: argparse.Namespace) -> None:
     from perceptloop.pipeline import run as process
     from perceptloop.yolox import YOLOX
 
-    cfg = settings("cpu", device=args.device, policy="memory", keep_confidence=args.keep_confidence)
+    cfg = settings(
+        "cpu",
+        device=args.device,
+        policy="memory",
+        keep_confidence=args.keep_confidence,
+        fixed_camera=args.fixed_camera,
+    )
     size = args.backend.removeprefix("yolox-")
     detector = SSDLite(cfg) if args.backend == "ssdlite" else YOLOX(cfg, size)
     out = args.output / args.name
@@ -153,7 +166,7 @@ def run(args: argparse.Namespace) -> None:
         process(source, cfg, detector, offline=True, headless=True, db=out / f"{k}.sqlite", **files)
 
 
-def count(video: dict, rows: dict[int, dict], lines: int) -> Counter:
+def count(video: dict, rows: dict[int, dict], lines: list[str]) -> Counter:
     """Totals of one video. rows are trace rows by frame number."""
     height, width = video["metadata"]["resolution"]
     truth, known = defaultdict(list), set()
@@ -195,7 +208,17 @@ def count(video: dict, rows: dict[int, dict], lines: int) -> Counter:
         c[f"{key}_ids"] = sum(len(set(v)) for v in by_object.values())
         c[f"{key}_frames"] = sum(map(len, by_object.values()))
         c[f"{key}_main"] = sum(Counter(v).most_common(1)[0][1] for v in by_object.values())
-    c["lines"], c["seconds"] = lines, len(rows) / video["metadata"]["frame_rate"]
+    owners = defaultdict(list)
+    announced = {int(m[1]) for line in lines if (m := ARRIVAL.search(line))}
+    for item, ids in seen["object_id"].items():
+        for i in ids:
+            owners[i].append(item)
+        if len(ids) >= 3:
+            c["steady"] += 1
+            c["steady_announced"] += not announced.isdisjoint(ids)
+    c["memory_ids"] = len(owners)
+    c["joined_ids"] = sum(len(set(v)) > 1 for v in owners.values())
+    c["lines"], c["seconds"] = len(lines), len(rows) / video["metadata"]["frame_rate"]
     return c
 
 
@@ -213,6 +236,8 @@ def summary(counts: Iterable[Counter]) -> dict[str, float]:
         "track_ids_per_object": ratio("id_ids", "id_objects"),
         "memory_ids_per_object": ratio("object_id_ids", "object_id_objects"),
         "same_memory_id_pct": ratio("object_id_main", "object_id_frames", 100),
+        "joined_ids_pct": ratio("joined_ids", "memory_ids", 100),
+        "announced_pct": ratio("steady_announced", "steady", 100),
         "lines_per_minute": ratio("lines", "seconds", 60),
     }
 
@@ -221,7 +246,7 @@ def _count(job: tuple[Path, str, dict]) -> Counter:
     folder, name, video = job
     with (folder / f"{name}.jsonl").open() as f:
         rows = {row["frame"]: row for row in map(json.loads, f)}
-    return count(video, rows, len((folder / f"{name}.txt").read_text().splitlines()))
+    return count(video, rows, (folder / f"{name}.txt").read_text().splitlines())
 
 
 def score(args: argparse.Namespace) -> None:
@@ -251,12 +276,14 @@ def main() -> None:
     p = commands.add_parser("fetch", help="download the labels and the chosen videos")
     p.add_argument("data", type=Path)
     p.add_argument("--count", type=int, default=100)
+    p.add_argument("--exclude", type=Path, help="data folder whose videos must not be drawn again")
     p = commands.add_parser("run", help="process the videos with one setup")
     p.add_argument("data", type=Path)
     p.add_argument("output", type=Path)
     p.add_argument("name")
     p.add_argument("--backend", default="ssdlite")
     p.add_argument("--keep-confidence", type=float)
+    p.add_argument("--fixed-camera", action="store_true")
     p.add_argument("--device", default="cuda")
     p.add_argument("--shard", default="0/1", help="for example 0/4 for the first of four parts")
     p = commands.add_parser("score", help="score and compare setups")

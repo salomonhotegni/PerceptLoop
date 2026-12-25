@@ -62,6 +62,45 @@ def test_prediction_miss_and_loss(store):
     assert not memory.links
 
 
+def test_fixed_camera_keeps_the_identity_of_a_place(store):
+    weak = replace(TRACK, last_confidence=0.4)
+    tight = replace(weak, id=2, measurement=(3, 3, 23, 19))
+    for fixed, kinds in ((False, ["uncertain"]), (True, ["reappeared"])):
+        m = ObjectMemory(store, settings("cpu", fixed_camera=fixed))
+        m.update(0, GREEN, [TRACK], True)
+        first = m.links[1]
+        m.update(1, GREEN, [], True)
+        m.update(2, GREEN, [tight], True)
+        assert [e["kind"] for e in m.last_events] == kinds
+        assert (m.links[2] == first) == fixed
+        store.db.execute("DELETE FROM objects")
+
+
+@pytest.mark.parametrize(
+    "image,track,t",
+    [
+        (BLUE, TRACK, 2),  # Another color.
+        (GREEN, replace(TRACK, label="dog"), 2),
+        (GREEN, replace(TRACK, measurement=(40, 40, 60, 60), last_confidence=0.4), 2),
+        (GREEN, replace(TRACK, last_confidence=0.4), 40),  # Too long ago.
+    ],
+)
+def test_fixed_camera_does_not_join_other_objects(store, image, track, t):
+    m = ObjectMemory(store, settings("cpu", fixed_camera=True))
+    m.update(0, GREEN, [TRACK], True)
+    first = m.links[1]
+    m.update(1, GREEN, [], True)
+    m.update(t, image, [replace(track, id=2)], True)
+    assert m.links[2] != first
+
+
+def test_fixed_camera_does_not_take_a_linked_object(store):
+    m = ObjectMemory(store, settings("cpu", fixed_camera=True))
+    m.update(0, GREEN, [TRACK], True)
+    m.update(1, GREEN, [TRACK, replace(TRACK, id=2)], True)
+    assert m.links[1] != m.links[2]
+
+
 def test_ambiguous_gallery(store):
     m = ObjectMemory(store, settings("cpu"))
     m.update(0, GREEN, [TRACK, replace(TRACK, id=2)], True)

@@ -71,7 +71,7 @@ Install only one of the two. Give `yolox-cuda` its own virtual environment, beca
 
 Replace `video.mp4` with a local video. Use `--source webcam` for a camera and `--headless` to skip display. The default detector is YOLOX-S on ONNX Runtime. The first run downloads the [official file](https://github.com/Megvii-BaseDetection/YOLOX/releases/tag/0.1.1rc0) (Apache-2.0, 20 to 220 MB depending on the model) to `.cache/yolox/` or `PERCEPTLOOP_CACHE` and checks its digest. For disconnected use, put the file there yourself.
 
-**Recommended for memory and narration:** add `--keep-confidence 0.1`. On [100 indoor videos from a fixed camera](docs/indoor.md), YOLOX-S with this option found 40% of the labelled objects. SSDLite, the default until 0.2.0, found 16% without it and wrote more narration lines.
+**Recommended for memory and narration:** add `--keep-confidence 0.1`, and [`--fixed-camera`](#keep-identities-with-a-fixed-camera) if the camera does not move. On [100 indoor videos from a fixed camera](docs/indoor.md), YOLOX-S with `--keep-confidence 0.1` found 40% of the labelled objects. SSDLite, the default until 0.2.0, found 16% without it and wrote more narration lines.
 
 ### Choose a detector
 
@@ -131,14 +131,26 @@ python -m perceptloop run --source video.mp4 --policy memory --db desk.sqlite --
 ```
 
 ```text
-    0.1 s  cup #1 appeared
-   47.6 s  cup #1 is missing from where it was
-   47.6 s  cup #7 appeared
-   47.7 s  cup #1 is no longer tracked
-   50.5 s  cup #1 reappeared
+   55.2 s  cup #1 moved
+   93.6 s  teddy bear #10 is no longer seen
+  108.0 s  teddy bear #10 reappeared
+  142.4 s  teddy bear #10 is no longer seen
+  155.9 s  teddy bear #10 reappeared
 ```
 
-With object memory (`--db` or the memory policy), lines follow memory events and use object IDs that persist in the database: appeared, moved, missing, back where it was, reappeared, no longer tracked and identity uncertain. Without memory, `--narrate` turns on tracking and reports confirmed tracks appearing and leaving, with track IDs. Video files are stamped with the source second and live sources with the local time. The same event for the same object is not repeated within two seconds. Lines report what the detector, tracker and memory conclude. A missing or lost object may still be there, and a new ID may be an object seen before.
+A change is narrated once it has lasted two seconds, so an object that flickers does not fill the output. The line then carries the time the change began, and waiting changes are written when the video ends. Set another wait with `--narrate-after SECONDS`. With 0, every change is written at once.
+
+With object memory (`--db` or the memory policy), lines use object IDs that persist in the database. Without memory, `--narrate` turns on tracking and uses track IDs. Video files are stamped with the source second and live sources with the local time. Lines report what the detector, tracker and memory conclude. An object that is no longer seen may still be there, and a new ID may be an object seen before.
+
+### Keep identities with a fixed camera
+
+If the camera does not move, add `--fixed-camera`. An object that comes back to the same place within 30 seconds then keeps its ID, even if the detector is unsure or its colors changed a little. Do not use it with a moving camera. A similar object put in the same place can be taken for the old one.
+
+```bash
+python -m perceptloop run --source webcam --policy memory --db desk.sqlite --narrate --keep-confidence 0.1 --fixed-camera
+```
+
+On [100 indoor videos](docs/indoor.md#narration-and-fixed-cameras), the two-second wait cut the narration from 147 to 41 lines per minute, and `--fixed-camera` to 36. It also lowered the IDs per object from 2.0 to 1.4.
 
 ### Keep wavering objects
 
@@ -148,7 +160,7 @@ An object whose score wavers around the threshold keeps disappearing and coming 
 python -m perceptloop run --source video.mp4 --policy memory --db desk.sqlite --narrate --keep-confidence 0.1
 ```
 
-On the synthetic three-minute demo video, narration fell from 127 to 50 lines with SSDLite and from 156 to 66 with YOLOX-S, and the bear's scripted disappearances and return were still reported. On [100 real indoor videos](docs/indoor.md) it halved the lines with YOLOX-S and kept objects under one identity more often, but a few more tracks matched no labelled object. The option is off by default. The effect on tracking accuracy is [small on KITTI](docs/kitti.md#weak-detections).
+On [100 indoor videos](docs/indoor.md) it kept objects under one identity more often with YOLOX-S, but a few more tracks matched no labelled object. The option is off by default. The effect on tracking accuracy is [small on KITTI](docs/kitti.md#weak-detections).
 
 ## Ask questions
 
