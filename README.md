@@ -19,13 +19,13 @@ PerceptLoop detects, tracks and remembers objects in live or recorded video, in 
 Use Python 3.11–3.13 in a virtual environment. Install the latest release from GitHub:
 
 ```bash
-python -m pip install "perceptloop[yolox] @ git+https://github.com/salomonhotegni/PerceptLoop.git@v0.3.0"
+python -m pip install "perceptloop[yolox] @ git+https://github.com/salomonhotegni/PerceptLoop.git@v0.3.1"
 perceptloop --version
 ```
 
 This installs the `perceptloop` command and the packages for the default detector, YOLOX-S, on the CPU. For an NVIDIA GPU, see [Run on your video](#run-on-your-video).
 
-Or download `perceptloop-0.3.0-py3-none-any.whl` from the [latest release](https://github.com/salomonhotegni/PerceptLoop/releases/latest), verify it against `SHA256SUMS`, and run `python -m pip install "./perceptloop-0.3.0-py3-none-any.whl[yolox]"`.
+Or download `perceptloop-0.3.1-py3-none-any.whl` from the [latest release](https://github.com/salomonhotegni/PerceptLoop/releases/latest), verify it against `SHA256SUMS`, and run `python -m pip install "./perceptloop-0.3.1-py3-none-any.whl[yolox]"`.
 
 **Upgrading from 0.2.0:** the default detector changed from SSDLite to YOLOX-S, so install the `yolox` packages as above. To keep the old behavior, add `--backend ssdlite` to `run` and `benchmark`.
 
@@ -85,7 +85,7 @@ Set `--backend` to `yolox-tiny`, `yolox-s`, `yolox-m`, `yolox-l` or `ssdlite`. M
 | `yolox-l` | 9.1 ms | 105 ms |
 | `ssdlite` | 13.4 ms | 18 ms |
 
-With fewer cores YOLOX is slower: `yolox-s` takes about 37 ms on 4 cores and 70 ms on 2. The CPU column shipped with 0.3.0 was too low for YOLOX-S, M and L, because ONNX Runtime had used more than 8 cores.
+With fewer cores YOLOX is slower: `yolox-s` takes about 37 ms on 4 cores and 70 ms on 2. The CPU column in the 0.3.0 README was too low for YOLOX-S, M and L, because ONNX Runtime had used more than 8 cores.
 
 By default YOLOX scales the longer side of the frame to 640 pixels. For small objects or very wide video, raise it with `--input`, in multiples of 32:
 
