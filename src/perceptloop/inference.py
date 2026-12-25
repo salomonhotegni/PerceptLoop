@@ -169,7 +169,7 @@ class SSDLite:
         weights = SSDLite320_MobileNet_V3_Large_Weights.COCO_V1
         self.labels = weights.meta["categories"]
         self.model = ssdlite320_mobilenet_v3_large(
-            weights=weights, score_thresh=cfg.confidence
+            weights=weights, score_thresh=cfg.detector_confidence
         ).eval()
         if cfg.size != 320:
             logging.warning("Experimental SSD transform size %d, trained at 320", cfg.size)

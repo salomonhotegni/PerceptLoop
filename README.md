@@ -124,6 +124,16 @@ python -m perceptloop run --source video.mp4 --policy memory --db desk.sqlite --
 
 With object memory (`--db` or the memory policy), lines follow memory events and use object IDs that persist in the database: appeared, moved, missing, back where it was, reappeared, no longer tracked and identity uncertain. Without memory, `--narrate` turns on tracking and reports confirmed tracks appearing and leaving, with track IDs. Video files are stamped with the source second and live sources with the local time. The same event for the same object is not repeated within two seconds. Lines report what the detector, tracker and memory conclude. A missing or lost object may still be there, and a new ID may be an object seen before.
 
+### Keep wavering objects
+
+An object whose score wavers around the threshold keeps disappearing and coming back. `--keep-confidence 0.1` lets weaker detections continue a track that is already confirmed. They never start one.
+
+```bash
+python -m perceptloop run --source video.mp4 --policy memory --db desk.sqlite --narrate --keep-confidence 0.1
+```
+
+On the synthetic three-minute demo video, narration fell from 127 to 50 lines with SSDLite and from 156 to 66 with YOLOX-S, and the bear's scripted disappearances and return were still reported. The option is off by default. The effect on tracking accuracy is [small on KITTI](docs/kitti.md#weak-detections).
+
 ## Ask questions
 
 `perceptloop ask` answers a free-form question about a memory database with a language model. Collect a database with `--db` first, then ask:

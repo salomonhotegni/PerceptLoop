@@ -57,6 +57,7 @@ class Settings:
     fast_retrieval: bool = False
     gallery_size: int = 0
     gallery_threshold: float = 0.96
+    keep_confidence: float | None = None
 
     def __post_init__(self) -> None:
         if type(self.selective_recovery) is not bool or (self.selective_recovery and self.recovery):
@@ -163,6 +164,16 @@ class Settings:
             raise ValueError("size must be a multiple of 32")
         if type(self.confidence) not in (int, float) or not 0 < self.confidence <= 1:
             raise ValueError("confidence must be in (0,1]")
+        if self.keep_confidence is not None and (
+            type(self.keep_confidence) not in (int, float)
+            or not 0 < self.keep_confidence < self.confidence
+        ):
+            raise ValueError("keep_confidence must be above 0 and below confidence")
+
+    @property
+    def detector_confidence(self) -> float:
+        """Lowest score the detector reports. The tracker separates weak detections."""
+        return self.confidence if self.keep_confidence is None else self.keep_confidence
 
 
 def settings(profile: str, config: Path | None = None, **overrides: object) -> Settings:

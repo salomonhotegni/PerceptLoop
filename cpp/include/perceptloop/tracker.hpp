@@ -55,6 +55,9 @@ struct TrackerOptions {
     bool hide_stale = false;
     bool recover_last_observation = false;
     bool reset_recovered_motion = false;
+    // Weaker detections only continue confirmed tracks, after the others are matched.
+    double start_confidence = 0;
+    double weak_iou = 0.5;
 };
 
 // Constant-velocity filter for one axis. The axes of the Python filter never mix,
@@ -104,6 +107,7 @@ private:
 
     void associate(double t, const std::vector<Detection>& detections, std::vector<bool>& used);
     void recover(double t, const std::vector<Detection>& detections, std::vector<bool>& used);
+    void continue_weak(double t, const std::vector<Detection>& weak);
     void prune();
 
     TrackerOptions options_;

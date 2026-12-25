@@ -233,8 +233,13 @@ def _process(
     narration: TextIO | None = None,
 ) -> dict[str, object]:
     tracker = (
-        Tracker(max_age=max(1.0, cfg.refresh_ms / 500), flow=cfg.flow)
+        Tracker(
+            max_age=max(1.0, cfg.refresh_ms / 500),
+            flow=cfg.flow,
+            start_confidence=0.0 if cfg.keep_confidence is None else cfg.confidence,
+        )
         if cfg.flow
+        or cfg.keep_confidence is not None
         or cfg.tracking
         or cfg.policy != "full"
         or memory

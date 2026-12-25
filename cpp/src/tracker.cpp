@@ -168,6 +168,27 @@ void Tracker::recover(double t, const std::vector<Detection>& detections, std::v
     }
 }
 
+void Tracker::continue_weak(double t, const std::vector<Detection>& weak) {
+    std::vector<std::tuple<double, std::size_t, std::size_t>> pairs;
+    for (std::size_t i = 0; i < states_.size(); ++i) {
+        const auto& state = states_[i];
+        if (state.observed || state.hits < 2) continue;
+        const Box box = state.box();
+        for (std::size_t j = 0; j < weak.size(); ++j) {
+            if (weak[j].label != state.last.label) continue;
+            const double score = iou(box, weak[j].box);
+            if (score >= options_.weak_iou) pairs.emplace_back(-score, i, j);
+        }
+    }
+    std::sort(pairs.begin(), pairs.end());
+    std::vector<bool> used(weak.size());
+    for (const auto& [score, i, j] : pairs) {
+        if (states_[i].observed || used[j]) continue;
+        states_[i].correct(weak[j], t);
+        used[j] = true;
+    }
+}
+
 void Tracker::prune() {
     std::vector<std::pair<std::string, Box>> visible;
     for (const auto& s : states_) {
@@ -194,18 +215,23 @@ std::vector<Track> Tracker::update(double t, const std::optional<std::vector<Det
     motion_.reset();
 
     if (detections) {
-        std::vector<bool> used(detections->size());
-        associate(t, *detections, used);
-        if (options_.recover_overlap || options_.recover_last_observation) {
-            recover(t, *detections, used);
+        std::vector<Detection> strong, weak;
+        for (const auto& d : *detections) {
+            (d.confidence < options_.start_confidence ? weak : strong).push_back(d);
         }
+        std::vector<bool> used(strong.size());
+        associate(t, strong, used);
+        if (options_.recover_overlap || options_.recover_last_observation) {
+            recover(t, strong, used);
+        }
+        if (!weak.empty()) continue_weak(t, weak);
         for (auto& s : states_) {
             if (!s.observed && covered(s.box(), region)) ++s.misses;
         }
         prune();
-        for (std::size_t j = 0; j < detections->size(); ++j) {
+        for (std::size_t j = 0; j < strong.size(); ++j) {
             if (!used[j] && states_.size() < kMaxTracks) {
-                states_.emplace_back(++uid_, (*detections)[j], t);
+                states_.emplace_back(++uid_, strong[j], t);
             }
         }
     }

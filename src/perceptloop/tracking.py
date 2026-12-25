@@ -129,6 +129,8 @@ class Tracker:
         hide_stale: bool = False,
         recover_last_observation: bool = False,
         reset_recovered_motion: bool = False,
+        start_confidence: float = 0.0,
+        weak_iou: float = 0.5,
     ) -> None:
         if confirmed_miss_limit < 1:
             raise ValueError("Confirmed miss limit must be positive")
@@ -142,6 +144,9 @@ class Tracker:
         self.hide_stale = hide_stale
         self.recover_last_observation = recover_last_observation
         self.reset_recovered_motion = reset_recovered_motion
+        # Weaker detections only continue confirmed tracks, after the others are matched.
+        self.start_confidence = start_confidence
+        self.weak_iou = weak_iou
         self.gray: Image | None = None
         self.shape: tuple[int, int] | None = None
         self.motion: Motion | None = None
@@ -174,6 +179,8 @@ class Tracker:
             hide_stale=self.hide_stale,
             recover_last_observation=self.recover_last_observation,
             reset_recovered_motion=self.reset_recovered_motion,
+            start_confidence=self.start_confidence,
+            weak_iou=self.weak_iou,
         )
         branch.gray, branch.shape, branch.motion = self.gray, self.shape, self.motion
         branch.uid, branch.time = self.uid, self.time
@@ -273,6 +280,22 @@ class Tracker:
                     self.states[i].correct(detections[j], t)
                 used.add(j)
 
+    def _continue(self, t: float, weak: list[Detection]) -> None:
+        """Match weak detections to confirmed tracks that nothing stronger matched."""
+        pairs = []
+        for i, state in enumerate(self.states):
+            if state.observed or state.hits < 2:
+                continue
+            box = state.box()
+            for j, d in enumerate(weak):
+                if d.label == state.last.label and (score := iou(box, d.box)) >= self.weak_iou:
+                    pairs.append((-score, i, j))
+        used = set()
+        for _, i, j in sorted(pairs):
+            if not self.states[i].observed and j not in used:
+                self.states[i].correct(weak[j], t)
+                used.add(j)
+
     def update(
         self, t: float, detections: list[Detection] | None, roi: Box | None = None
     ) -> list[Track]:
@@ -286,6 +309,9 @@ class Tracker:
             s.predict(dt, self.motion)
         self.motion = None
         if detections is not None:
+            weak = [d for d in detections if d.confidence < self.start_confidence]
+            if weak:
+                detections = [d for d in detections if d.confidence >= self.start_confidence]
             pairs = []
             for i, s in enumerate(self.states):
                 box = s.box()
@@ -303,6 +329,8 @@ class Tracker:
                     used.add(j)
             if self.recover_overlap or self.recover_last_observation:
                 self._recover(t, detections, used)
+            if weak:
+                self._continue(t, weak)
             for s in self.states:
                 if not s.observed and covered(s.box(), roi):
                     s.misses += 1

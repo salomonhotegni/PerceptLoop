@@ -213,7 +213,7 @@ class YOLOX:
                 'or "perceptloop[yolox-cuda]" for an NVIDIA GPU'
             ) from exc
         self.runtime = onnxruntime
-        self.name, self.size, self.confidence = name, size, cfg.confidence
+        self.name, self.size, self.confidence = name, size, cfg.detector_confidence
         if cfg.precision == "fp16":
             logging.warning("The YOLOX backend runs in FP32")
         built = "CUDAExecutionProvider" in onnxruntime.get_available_providers()

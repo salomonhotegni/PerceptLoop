@@ -17,6 +17,7 @@ TIE_PX = 1e-9
 VARIANTS = {
     "default": {},
     "flow": {"flow": True},
+    "weak": {"start_confidence": 0.5, "weak_iou": 0.3},
     "recover-overlap": {"recover_overlap": True, "confirmed_miss_limit": 6, "hide_stale": True},
     "recover-last": {
         "recover_last_observation": True,

@@ -24,12 +24,13 @@ struct Options {
     fs::path model, source, detections, tracks;
     DetectorOptions detector;
     double fps = 0;
+    float keep_confidence = 0;  // 0: off
     std::size_t interval = 1, limit = 0, warmup = 3;
 };
 
 constexpr const char* kUsage =
     "perceptloop-run --model FILE --source VIDEO_OR_FOLDER [--device cpu|cuda|tensorrt]\n"
-    "  [--confidence 0.4] [--interval 1] [--fps 30] [--limit 0] [--warmup 3] [--threads 0]\n"
+    "  [--confidence 0.4] [--keep-confidence 0.1] [--interval 1] [--fps 30] [--limit 0] [--warmup 3] [--threads 0]\n"
     "  [--precision fp32|fp16] [--engine-cache FOLDER] [--input 640x640]\n"
     "  [--tiles 4,7@0.3-0.9] [--detections NEW_FILE] [--tracks NEW_FILE]\n";
 
@@ -52,7 +53,10 @@ Options parse(int argc, char** argv) {
         else if (name == "--source") o.source = value;
         else if (name == "--device") o.detector.device = value;
         else if (name == "--confidence") o.detector.confidence = std::stof(value);
-        else if (name == "--threads") o.detector.threads = static_cast<int>(count(0));
+        else if (name == "--keep-confidence") {
+            o.keep_confidence = std::stof(value);
+            if (!(o.keep_confidence > 0)) throw std::invalid_argument("Invalid " + name);
+        } else if (name == "--threads") o.detector.threads = static_cast<int>(count(0));
         else if (name == "--engine-cache") o.detector.engine_cache = value;
         else if (name == "--precision") {
             if (value != "fp32" && value != "fp16") throw std::invalid_argument("Invalid " + name);
@@ -77,6 +81,9 @@ Options parse(int argc, char** argv) {
     }
     if (o.model.empty() || o.source.empty()) throw std::invalid_argument("Missing --model or --source");
     if (!fs::exists(o.source)) throw std::invalid_argument("No such source " + o.source.string());
+    if (!(o.keep_confidence < o.detector.confidence)) {
+        throw std::invalid_argument("--keep-confidence must be below --confidence");
+    }
     if (!(o.detector.confidence > 0 && o.detector.confidence < 1)) {
         throw std::invalid_argument("Confidence must be between 0 and 1");
     }
@@ -155,8 +162,14 @@ ImageView view(const cv::Mat& image) {
 void run(const Options& o) {
     auto detection_file = create(o.detections), track_file = create(o.tracks);
     Source source(o.source, o.fps);
-    Detector detector(o.model, o.detector);
-    Tracker tracker;
+    DetectorOptions options = o.detector;
+    TrackerOptions tracking_options;
+    if (o.keep_confidence > 0) {
+        options.confidence = o.keep_confidence;
+        tracking_options.start_confidence = o.detector.confidence;
+    }
+    Detector detector(o.model, options);
+    Tracker tracker(tracking_options);
     std::vector<double> total, before, inference, after, tracking;
     std::size_t frames = 0, found = 0;
     double decode_ms = 0;

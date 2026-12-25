@@ -89,7 +89,7 @@ cpp/build/perceptloop-run --model .cache/onnx/ssdlite320.onnx --source video.mp4
   --device cuda --interval 3 --tracks tracks.txt
 ```
 
-The source is a video or a folder of `.jpg` or `.png` images in name order. `--interval N` runs the detector on every Nth frame. `--tracks` writes the output format above, and `--detections` writes a file that `perceptloop-track` can read. Neither file may exist already. A summary with timings goes to standard output.
+The source is a video or a folder of `.jpg` or `.png` images in name order. `--interval N` runs the detector on every Nth frame. `--keep-confidence 0.1` lets weaker detections [continue confirmed tracks](kitti.md#weak-detections). `--tracks` writes the output format above, and `--detections` writes a file that `perceptloop-track` can read. Neither file may exist already. A summary with timings goes to standard output.
 
 Small objects in wide frames are easier to find with `--tiles`, which also runs the network on overlapping parts of the frame, in the same batch. `--tiles 4,7@0.3-0.9` means four full-height tiles, then seven smaller ones between 30% and 90% of the height. The whole frame is always included. On [KITTI](kitti.md) this raised mean HOTA from 12.6 to 49.0, with detection taking 10.3 ms instead of 2.3 ms on the A100.
 

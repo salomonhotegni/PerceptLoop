@@ -114,6 +114,11 @@ def main() -> int:
             p.add_argument("--" + key, type=int)
         p.add_argument("--confidence", type=float)
         p.add_argument(
+            "--keep-confidence",
+            type=float,
+            help="let detections down to this lower score continue confirmed tracks (enables tracking)",
+        )
+        p.add_argument(
             "--tracking",
             action="store_true",
             default=None,
@@ -354,6 +359,7 @@ def main() -> int:
                     "height",
                     "buffer",
                     "confidence",
+                    "keep_confidence",
                     "device",
                     "precision",
                     "tracking",

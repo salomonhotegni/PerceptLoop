@@ -28,6 +28,19 @@ Nine held-out sequences, 2,981 frames, C++ detector and tracker. Threshold and o
 
 YOLOX was trained on COCO, like SSDLite. Neither model has been trained on KITTI. Training on driving data would probably help, but has not been tried.
 
+## Weak detections
+
+`--keep-confidence` lets detections below the threshold continue confirmed tracks, after the stronger ones are matched and with an IoU of at least 0.5, similar to ByteTrack. Mean HOTA and ID switches on the nine held-out sequences:
+
+| Detector and setting | Off | On, down to 0.1 |
+|---|---|---|
+| SSDLite, default (threshold 0.4, every track) | 12.6, 79 switches | 15.1, 60 switches |
+| YOLOX-S at 640 × 224, default | 49.6, 353 switches | 49.5, 340 switches |
+| YOLOX-S at 1248 × 384, default | 54.6, 334 switches | 54.6, 324 switches |
+| YOLOX-S at 1248 × 384, tuned (threshold 0.6, confirmed and current tracks) | 57.7, 152 switches | 58.4, 138 switches |
+
+It joins some broken tracks, but it also keeps some false ones alive. For YOLOX-S with default settings the two cancel out. For SSDLite, tuning the threshold alone reaches 17.7, more than this option with its own tuned settings (17.5). A gain of 0.7 on nine sequences is too small to call certain. The Python and C++ trackers gave identical tracks here.
+
 ## SSDLite in detail
 
 Nine held-out sequences, 2,981 frames, C++ detector on the A100, C++ tracker, confidence threshold 0.4. All values are percentages except ID switches. Higher is better, except for ID switches.

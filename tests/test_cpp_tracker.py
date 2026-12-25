@@ -71,7 +71,7 @@ def scenario(rng, parity, *, motion, crowded=False, fast=False):
     return steps
 
 
-@pytest.mark.parametrize("name", ["default", "flow", "recover-overlap", "recover-last"])
+@pytest.mark.parametrize("name", ["default", "flow", "recover-overlap", "recover-last", "weak"])
 def test_matches_python_tracker(binary, parity, name):
     options = parity.VARIANTS[name]
     for seed in range(25):

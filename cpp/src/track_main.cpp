@@ -26,6 +26,8 @@ TrackerOptions parse_options(int argc, char** argv) {
         else if (name == "--hide-stale") o.hide_stale = true;
         else if (name == "--recover-last-observation") o.recover_last_observation = true;
         else if (name == "--reset-recovered-motion") o.reset_recovered_motion = true;
+        else if (name == "--start-confidence") o.start_confidence = std::stod(value());
+        else if (name == "--weak-iou") o.weak_iou = std::stod(value());
         else throw std::invalid_argument("Unknown option " + name);
     }
     return o;
