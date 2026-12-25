@@ -91,6 +91,8 @@ Median detector time on the 1280 × 720 demo video, one run each with the defaul
 | `yolox-m` | 7.1 ms | 34 ms |
 | `yolox-l` | 9.1 ms | 50 ms |
 
+On 1,000 labelled 1280 × 720 frames from BDD100K dashcam videos, with the default input and a threshold of 0.4, YOLOX-S found 34% of the labelled objects and SSDLite 7%. About three quarters of the detections were correct for both (79% and 74%).
+
 YOLOX is not better on every video. On the demo video, which shows large drawn objects, YOLOX-S lost the teddy bear more often than SSDLite and `--narrate` wrote more lines. Try both on your own footage. YOLOX works with tracking, memory, narration and every policy. It runs in FP32 and does not support `--size`, `--cuda-byte-upload` or `--appearance hybrid` and `adaptive`, so add `--appearance color` to the `endurance` profile.
 
 ## Record annotated video

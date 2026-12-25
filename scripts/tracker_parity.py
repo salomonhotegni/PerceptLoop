@@ -168,6 +168,7 @@ def frames(source: Path) -> Iterator[Image]:
             yield cv2.imread(str(path))
         return
     cap = cv2.VideoCapture(str(source))
+    cap.set(cv2.CAP_PROP_ORIENTATION_AUTO, 1)
     try:
         while (item := cap.read())[0]:
             yield item[1]

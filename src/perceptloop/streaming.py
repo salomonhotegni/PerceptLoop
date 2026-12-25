@@ -55,6 +55,9 @@ class Stream:
             self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, cfg.width)
             self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, cfg.height)
             self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+        else:
+            # Phone videos are often stored sideways with a rotation mark.
+            self.cap.set(cv2.CAP_PROP_ORIENTATION_AUTO, 1)
         self.fps = self.cap.get(cv2.CAP_PROP_FPS)
         self.paced = not (self.live or offline)
         if self.paced and not 0 < self.fps <= 1000:

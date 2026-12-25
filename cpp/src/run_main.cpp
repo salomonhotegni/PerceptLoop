@@ -96,6 +96,8 @@ public:
             if (files_.empty()) throw std::runtime_error("No .jpg or .png files in " + path.string());
         } else {
             if (!video_.open(path.string())) throw std::runtime_error("Cannot open " + path.string());
+            // Phone videos are often stored sideways with a rotation mark.
+            video_.set(cv::CAP_PROP_ORIENTATION_AUTO, 1);
             if (fps_ == 0) fps_ = video_.get(cv::CAP_PROP_FPS);
         }
         if (!(fps_ > 0) || !std::isfinite(fps_)) fps_ = 30;

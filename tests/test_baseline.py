@@ -1,4 +1,5 @@
 import json
+import struct
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -189,6 +190,28 @@ def test_preview_preserves_frame_zero_through_cli(video, monkeypatch, capsys):
 def test_preview_rejects_live_capture():
     with pytest.raises(ValueError, match="local video file"):
         run("webcam", settings("cpu"), MockDetector(), warmup=1, warmup_preview=True)
+
+
+def test_rotated_file_is_read_upright(tmp_path):
+    path = tmp_path / "phone.mp4"
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 10, (160, 96))
+    image = np.zeros((96, 160, 3), np.uint8)
+    image[:, :80] = 255
+    for _ in range(3):
+        writer.write(image)
+    writer.release()
+    data = bytearray(path.read_bytes())
+    matrix = data.index(b"tkhd") + 44
+    turn = (0, 1 << 16, 0, -(1 << 16), 0, 0, 0, 0, 1 << 30)  # a quarter turn clockwise
+    data[matrix : matrix + 36] = struct.pack(">9i", *turn)
+    path.write_bytes(data)
+    stream = Stream(str(path), settings("cpu"), offline=True)
+    try:
+        frame = stream.preview()
+    finally:
+        stream.close()
+    assert frame.shape == (160, 96, 3)
+    assert frame[:70].mean() > 200 and frame[90:].mean() < 50
 
 
 def test_invalid_capture(tmp_path):
