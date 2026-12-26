@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+from contextlib import suppress
 from pathlib import Path
 from time import time
 from uuid import uuid4
@@ -49,6 +50,7 @@ class Episodes:
         self.db.row_factory = sqlite3.Row
         self.session = uuid4().hex
         self.view_cache: ViewCache | None = None
+        self.streaming = False
         try:
             self.db.execute("PRAGMA foreign_keys=ON")
             app = self.db.execute("PRAGMA application_id").fetchone()[0]
@@ -68,10 +70,24 @@ class Episodes:
             self.db.close()
             raise
 
+    def stream(self) -> None:
+        """Commit without waiting for the disk, for a run that writes many times per second.
+
+        A power cut can lose the last seconds, but a crash of the program loses nothing.
+        """
+        with suppress(sqlite3.OperationalError):  # Busy: keep the slower mode.
+            mode = self.db.execute("PRAGMA journal_mode=WAL").fetchone()[0]
+            self.streaming = mode == "wal"
+        if self.streaming:
+            self.db.execute("PRAGMA synchronous=NORMAL")
+
     def close(self) -> None:
         if self.view_cache:
             self.view_cache.clear()
             self.view_cache = None
+        if self.streaming:
+            with suppress(sqlite3.OperationalError):  # Someone reads: the next run does it.
+                self.db.execute("PRAGMA journal_mode=DELETE")  # Back to a single plain file.
         self.db.close()
 
     def validate_recoveries(self) -> bool:

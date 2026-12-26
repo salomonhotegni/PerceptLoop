@@ -6,7 +6,9 @@ See [scene memory](scene_memory.md) for missing and recovered events, longer ret
 
 ## Contract
 
-Use a separate SQLite file for each physical scene or independent experiment. A file is a single identity namespace. Reusing one across unrelated sources can merge unrelated objects. One writer is supported. Without --db the memory policy uses a transient database. Other policies keep their original behavior unless given --db. Disk access is synchronous on the CPU and contributes to frame latency.
+Use a separate SQLite file for each physical scene or independent experiment. A file is a single identity namespace. Reusing one across unrelated sources can merge unrelated objects. One writer is supported. Without --db the memory policy uses a transient database. Other policies keep their original behavior unless given --db. Disk access happens on the processing thread and contributes to frame latency.
+
+During a run the database uses SQLite's write-ahead log and does not wait for the disk after each update. Two extra files, `-wal` and `-shm`, sit next to the database until the run ends. Other programs on the same computer can read it meanwhile, but copy it or read it from another computer only after the run. If the program crashes, keep the `-wal` file: the next start takes over what it holds. A power cut can lose the last seconds of records. Deleted records are certain to be gone from the file only after the run has ended.
 
 A frame flows through the scheduler, optional detector, tracker and memory in order. A **track ID** belongs to a run. An **object ID** belongs to the database. Only confirmed tracks with a current measurement contribute an observation. Neither a skipped inference nor a Kalman prediction updates last seen, confidence or the observation count. A detector miss can retire a track. The resulting track_lost event records loss of tracking evidence, not proof of disappearance. Closing a run does not imply absence. Status is the most recent recorded state and does not guarantee current visibility.
 

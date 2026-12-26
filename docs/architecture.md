@@ -74,6 +74,14 @@ The training label generator branches from `Tracker.fork()`. Each branch owns it
 
 The milestone runs one source, one capture thread, one inference consumer and optional HighGUI rendering on the caller thread. CLI resolves settings and constructs the detector before opening the camera. The capture owner timestamps each decoded BGR uint8 frame using a monotonic clock and assigns an increasing index. A frame belongs to the consumer after dequeue. Only the display path mutates pixels. Detection returns CPU values with pixel xyxy corners in original coordinates, category and confidence. No raw frames are persisted. `--record` writes annotated frames only on request.
 
+## Threads and disk writes
+
+While the detector runs on the CPU, `run` limits OpenCV to one thread and restores the setting afterwards. With several, OpenCV's threads and the detector's threads compete for the same cores after every image operation, which made some detections take twice as long. With a detector on CUDA, OpenCV keeps its threads.
+
+A run with `--db` switches the file to SQLite's write-ahead log with `synchronous=NORMAL` (`Episodes.stream`) and returns to the default rollback journal on close, so a finished database is a single plain file. If another program still reads at that moment, the file stays in the log mode until a later run closes it. The default mode waited for the disk several times per detection, about 10 ms on the DS4E NVMe disk, against 0.1 ms now. The [object memory contract](object_memory.md#contract) lists the consequences.
+
+Neither change affects results. On four videos on the CPU and two on the A100, all trace fields except timings, all memory events and all narration lines were identical to 0.8.0.
+
 ## Recording and narration
 
 `run --record PATH` writes each processed frame after overlay drawing. The path must be new and end in `.avi` (MJPG), `.mp4` (MPEG-4 Part 2) or `.webm` (VP8). Overlays are drawn for the writer even with `--headless`. The OpenCV writer opens on the first frame at the source's nominal rate, or 30 FPS when unknown, and is released on every exit. Encoding runs on the processing thread and adds to frame latency. VP8 is slow enough to cause drops in paced playback. Capture drops never reach the file, so a recording is not a complete copy of the source. The result counts recorded frames separately from displayed frames.

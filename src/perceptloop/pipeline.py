@@ -134,6 +134,7 @@ def run(
         ):
             store = Episodes(db, create=True)
             stack.callback(store.close)
+            store.stream()
             memory = ObjectMemory(store, cfg)
         if cfg.fixed_camera and memory is None:
             raise ValueError("--fixed-camera needs object memory. Add --policy memory or --db")
@@ -146,6 +147,9 @@ def run(
                 else stack.enter_context(Path(narrate).open("x", encoding="utf-8"))
             )
         initial_device = detector.device
+        if initial_device == "cpu":  # OpenCV's threads would take the cores from the detector.
+            stack.callback(cv2.setNumThreads, cv2.getNumThreads())
+            cv2.setNumThreads(1)
         worker = (
             AsyncDetector(
                 detector,

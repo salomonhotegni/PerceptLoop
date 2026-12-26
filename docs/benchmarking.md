@@ -88,6 +88,31 @@ One run per row on 26 December 2026 with the same demo video paced at 30 FPS, a 
 
 **The A100 still keeps up. On the CPU, more frames are dropped than in the first table**, which had 6.9% for the same setup. The runs were made on different days, and the CPU run shared the machine with other jobs. A [direct comparison](indoor.md#places-corrected-for-camera-motion) with 0.7.1 on 4 cores found a smaller difference, 5% against 4%. If the camera does not move, `--fixed-camera` turns the estimate off.
 
+## Faster on the CPU after 0.8.0
+
+Two changes after 0.8.0 shorten the delay without changing any result: [one OpenCV thread and no waiting for the disk](architecture.md#threads-and-disk-writes). The full demo video under the conditions of the previous section, one run per row:
+
+| Device | Detector and policy | Dropped, 0.8.0 | Now | Frame age p50 / p95 / p99, 0.8.0 | Now |
+|---|---|---|---|---|---|
+| A100, 4 CPU cores | YOLOX-S, memory | 0 | 0 | 13.6 / 38 / 44 ms | 13.2 / 22 / 24 ms |
+| 4 CPU cores | YOLOX-S, memory | 578 (10.7%) | 226 (4.2%) | 43.1 / 119 / 157 ms | 24.6 / 96 / 130 ms |
+
+Both versions in alternation on the same cores, 300 frames per run at 30 FPS, three runs per version and video on the CPU and two on the A100, mean values. The two real videos come from the indoor set with a moving camera.
+
+| Device | Video | Dropped, 0.8.0 | Now | Frame age p95, 0.8.0 | Now |
+|---|---|---|---|---|---|
+| 4 CPU cores, YOLOX-S | Demo scene | 5.7% | 0.0% | 95 ms | 51 ms |
+| | video_10026 | 14.3% | 6.1% | 127 ms | 106 ms |
+| | video_10687 | 40.7% | 29.5% | 167 ms | 132 ms |
+| 8 CPU cores, YOLOX-S | Demo scene | 1.2% | 0.0% | 90 ms | 33 ms |
+| | video_10026 | 8.2% | 2.0% | 106 ms | 93 ms |
+| | video_10687 | 27.7% | 14.7% | 139 ms | 121 ms |
+| A100, 8 CPU cores, RF-DETR Medium | Demo scene | 0.0% | 0.0% | 40 ms | 29 ms |
+| | video_10026 | 0.0% | 0.0% | 40 ms | 27 ms |
+| | video_10687 | 0.0% | 0.0% | 42 ms | 24 ms |
+
+Several runs went at the same time on separate cores and shared one disk. **A video with much motion still overloads the CPU**, because the memory policy then runs the detector on most frames. Only this AMD EPYC 9334 server with an NVMe disk was measured. A slower disk should gain more from the second change.
+
 ## Local observations on 13 December 2026
 
 One short run per row on the [local profile](hardware_profiles.md), SSDLite COCO_V1 FP32, 320 input, threshold 0.4, queue 2. Latencies are milliseconds.
