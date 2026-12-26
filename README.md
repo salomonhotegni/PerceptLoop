@@ -19,13 +19,13 @@ PerceptLoop detects, tracks and remembers objects in live or recorded video, in 
 Use Python 3.11–3.13 in a virtual environment. Install the latest release from GitHub:
 
 ```bash
-python -m pip install "perceptloop[yolox] @ git+https://github.com/salomonhotegni/PerceptLoop.git@v0.7.1"
+python -m pip install "perceptloop[yolox] @ git+https://github.com/salomonhotegni/PerceptLoop.git@v0.8.0"
 perceptloop --version
 ```
 
 This installs the `perceptloop` command and the packages for the default detector, YOLOX-S, on the CPU. For an NVIDIA GPU, see [Run on your video](#run-on-your-video).
 
-Or download `perceptloop-0.7.1-py3-none-any.whl` from the [latest release](https://github.com/salomonhotegni/PerceptLoop/releases/latest), verify it against `SHA256SUMS`, and run `python -m pip install "./perceptloop-0.7.1-py3-none-any.whl[yolox]"`.
+Or download `perceptloop-0.8.0-py3-none-any.whl` from the [latest release](https://github.com/salomonhotegni/PerceptLoop/releases/latest), verify it against `SHA256SUMS`, and run `python -m pip install "./perceptloop-0.8.0-py3-none-any.whl[yolox]"`.
 
 **Upgrading from 0.2.0:** the default detector changed from SSDLite to YOLOX-S, so install the `yolox` packages as above. To keep the old behavior, add `--backend ssdlite` to `run` and `benchmark`.
 
@@ -149,17 +149,17 @@ A change is narrated once it has lasted two seconds, so an object that flickers 
 
 With object memory (`--db` or the memory policy), lines use object IDs that persist in the database. Without memory, `--narrate` turns on tracking and uses track IDs. Video files are stamped with the source second and live sources with the local time. Lines report what the detector, tracker and memory conclude. An object that is no longer seen may still be there, and a new ID may be an object seen before.
 
-An object that returns within 30 seconds is recognized by its colors, size and place, and usually keeps its ID. On [100 indoor videos](docs/indoor.md#returning-objects) from a fixed camera, with `--keep-confidence 0.1`, each object got 1.3 IDs on average with YOLOX-S and 1.4 with RF-DETR, where 1 is ideal. On 100 others with a moving camera it was 1.6 and 1.8. An object that looks much the same can be taken for the old one. With a moving camera, 4% to 6% of the IDs mixed two objects, and in traffic 5% to 9%.
+An object that returns within 30 seconds is recognized by its colors and its place, and usually keeps its ID. The place is corrected when the camera moves. On [100 indoor videos](docs/indoor.md#returning-objects) from a fixed camera, with `--keep-confidence 0.1`, each object got 1.2 IDs on average with YOLOX-S and 1.3 with RF-DETR, where 1 is ideal. On 200 others with a moving camera it was 1.3 and 1.5. An object that looks much the same can be taken for the old one. With a fixed camera, 3% to 4% of the IDs mixed two objects, with a moving one 7% to 8%, and in traffic 3% to 6%.
 
 ### Keep identities with a fixed camera
 
-If the camera does not move, add `--fixed-camera`. An object that comes back to the same place within 30 seconds then keeps its ID, even if the detector is unsure or its colors changed a little. So does an object that was lost for up to two seconds while it moved a short way. Do not use it with a moving camera. A similar object put in the same place can be taken for the old one.
+If the camera does not move, add `--fixed-camera`. An object that comes back to the same place within 30 seconds then keeps its ID, even if the detector is unsure or its colors changed a little. So does an object that was lost for up to two seconds while it moved a short way. It also [shortens the delay](docs/indoor.md#places-corrected-for-camera-motion), because the camera motion is then not estimated. Do not use it with a moving camera. A similar object put in the same place can be taken for the old one.
 
 ```bash
 python -m perceptloop run --source webcam --policy memory --db desk.sqlite --narrate --keep-confidence 0.1 --fixed-camera
 ```
 
-On [100 indoor videos](docs/indoor.md#narration-and-fixed-cameras), the two-second wait cut the narration from 147 to 41 lines per minute, and `--fixed-camera` to 36. It also lowered the IDs per object from 2.0 to 1.4. [Later changes](docs/indoor.md#returning-objects) brought that to 1.2 with YOLOX-S, and from 1.7 to 1.3 with RF-DETR.
+On [100 indoor videos](docs/indoor.md#narration-and-fixed-cameras), the two-second wait cut the narration from 147 to 41 lines per minute, and `--fixed-camera` to 36. It also lowered the IDs per object from 2.0 to 1.4. [Later changes](docs/indoor.md#returning-objects) brought that to 1.2 with YOLOX-S, and from 1.7 to 1.2 with RF-DETR.
 
 ### Keep wavering objects
 
