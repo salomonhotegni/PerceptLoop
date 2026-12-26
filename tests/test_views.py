@@ -89,6 +89,79 @@ def test_no_guess_between_objects_that_were_seen_together(memory):
     assert memory.links[3] == 3 and memory.last_events[0]["kind"] == "uncertain"
 
 
+def street(*cups):
+    """A wide image with one red cup per box, and a white strip over the given share of it."""
+    image = np.full((80, 600, 3), 128, np.uint8)
+    for (x, y, r, b), strip in cups:
+        image[y:b, x:r] = RED
+        image[y:b, x : x + round(strip * (r - x))] = WHITE
+    return image
+
+
+@pytest.mark.parametrize(
+    "box,joined",
+    [
+        ((60, 0, 100, 40), True),  # 1.5 sizes away
+        ((300, 0, 340, 40), False),  # 7.5 sizes away
+        ((0, 0, 18, 18), False),  # 5 times smaller
+    ],
+)
+def test_a_changed_look_must_be_near_and_of_similar_size(memory, box, joined):
+    memory.update(0, street((LEFT, 0)), [cup(1)], True)
+    memory.update(1, street(), [], True)
+    memory.update(1.5, street((box, 0.2)), [cup(2, box)], True)
+    assert (memory.links[2] == 1) == joined
+
+
+@pytest.mark.parametrize(
+    "t,box,strip,alone,crowded",
+    [
+        (1.5, (30, 0, 70, 40), 0.2, True, True),  # A changed look at the same place.
+        (1.5, (60, 0, 100, 40), 0.2, True, False),  # The same a little farther away.
+        (9, (60, 0, 100, 40), 0, True, True),  # The same look later.
+        (9, (60, 0, 78, 18), 0, True, False),  # The same look in another size.
+        (9, (60, 0, 100, 40), 0.025, True, False),  # A slightly changed look later.
+    ],
+)
+def test_a_match_must_be_clearer_among_many_objects(t, box, strip, alone, crowded):
+    for crowd in (False, True):
+        with closing(Episodes(None, create=True)) as store:
+            memory = ObjectMemory(store, settings("cpu"))
+            colors = (BLUE, (0, 255, 0), (0, 255, 255)) if crowd else ()
+            places = [(200 + 100 * i, 0, 240 + 100 * i, 40) for i in range(len(colors))]
+            others = [cup(10 + i, place) for i, place in enumerate(places)]
+
+            def image(*cups, places=places, colors=colors):
+                out = street(*cups)
+                for (x, y, r, b), color in zip(places, colors, strict=True):
+                    out[y:b, x:r] = color
+                return out
+
+            memory.update(0, image((LEFT, 0)), [cup(1), *others], True)
+            memory.update(1, image(), others, True)
+            first = next(e["object_id"] for e in memory.last_events if e["track_id"] == 1)
+            memory.update(t, image((box, strip)), [cup(2, box), *others], True)
+            assert (memory.links[2] == first) == (crowded if crowd else alone)
+
+
+def test_an_object_that_looks_more_like_one_in_view_is_new(memory):
+    other, new = (300, 0, 340, 40), (200, 0, 240, 40)
+    memory.update(0, street((LEFT, 0.2), (other, 0.5)), [cup(1), cup(2, other)], True)
+    memory.update(1, street((other, 0.5)), [cup(2, other)], True)
+    image = street((other, 0.5), (new, 0.4))
+    memory.update(5, image, [cup(2, other), cup(3, new)], True)
+    assert memory.links[3] == 3
+
+
+def test_a_match_must_beat_the_look_of_another_object_seen_alongside():
+    views = Views()
+    views.learn(1, np.array([1, 0], "<f4"))
+    views.learn(2, np.array([0.8, 0.6], "<f4"))
+    assert views.rival(1) == 0
+    views.meet({1, 2, 3})
+    assert views.rival(1) == pytest.approx(0.8)
+
+
 def test_equally_similar_identities_never_seen_together_are_one_object(memory):
     memory.update(0, scene((LEFT, RED)), [cup(1)], True)
     memory.update(1, scene(), [], True)

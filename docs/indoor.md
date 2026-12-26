@@ -1,6 +1,6 @@
 # Evaluation on indoor video
 
-This compares detectors and tracking options on the kind of scene that object memory is meant for: everyday objects filmed indoors by a fixed camera.
+This compares detectors and tracking options on the kind of scene that object memory is meant for: everyday objects filmed indoors. The camera is fixed except where a [moving one](#moving-camera) is named.
 
 **For memory and narration, use `--keep-confidence 0.1 --fixed-camera`, with RF-DETR Medium (`--backend rfdetr-m`) on an NVIDIA GPU and YOLOX-S on a CPU.** RF-DETR finds 60% of the labelled boxes and YOLOX-S 40%. RF-DETR is [too slow for real time on a CPU](benchmarking.md#real-time-with-larger-models).
 
@@ -132,35 +132,80 @@ The settings were chosen on the 100 tuning videos, and the 100 videos in the tab
 
 ## Returning objects
 
-In release 0.6.0, an object that was lost and came back often got a new ID, above all without `--fixed-camera`. On the tuning videos there were three main reasons. Memory compared only the last view, which is often a partly hidden one. It skipped objects whose last sighting was unsure, which is common with `--keep-confidence`. And an ID could still be held by a track that no longer saw the object. Since release 0.7.0, memory keeps up to 16 views per object while the program runs and lets a new track take over from one that lost sight. The [rules](object_memory.md#contract) need no option.
+In release 0.6.0, an object that was lost and came back often got a new ID, above all without `--fixed-camera`. On the tuning videos there were three main reasons. Memory compared only the last view, which is often a partly hidden one. It skipped objects whose last sighting was unsure, which is common with `--keep-confidence`. And an ID could still be held by a track that no longer saw the object. Since release 0.7.0, memory keeps up to 16 views per object while the program runs and lets a new track take over from one that lost sight.
 
-The same 100 videos and `--keep-confidence 0.1`, with identical detections before and after:
+**Release 0.7.0 mixed up objects in busy scenes.** It compared only colors, so in traffic a new car often got the ID of another one. It was tested only on the fixed-camera videos below, which rarely show many similar objects. Release 0.7.1 also looks at the place, the size and the number of similar objects. The [rules](object_memory.md#contract) need no option.
 
-| Without `--fixed-camera` | YOLOX-S, 0.6.0 | YOLOX-S, 0.7.0 | RF-DETR Medium, 0.6.0 | RF-DETR Medium, 0.7.0 |
-|---|---|---|---|---|
-| Memory IDs per object | 1.89 | 1.27 | 1.88 | 1.37 |
-| Time under the main memory ID | 82.0% | 93.2% | 84.2% | 92.0% |
-| Memory IDs that cover two labelled objects | 8 of 508 | 9 of 337 | 11 of 671 | 13 of 483 |
-| Narration lines per minute | 39 | 33 | 48 | 41 |
+All comparisons use `--keep-confidence 0.1` and identical detections for the three releases. A mixed ID covers two labelled objects.
 
-| With `--fixed-camera` | YOLOX-S, 0.6.0 | YOLOX-S, 0.7.0 | RF-DETR Medium, 0.6.0 | RF-DETR Medium, 0.7.0 |
-|---|---|---|---|---|
-| Memory IDs per object | 1.26 | 1.19 | 1.38 | 1.26 |
-| Time under the main memory ID | 94.0% | 95.2% | 92.3% | 94.2% |
-| Memory IDs that cover two labelled objects | 9 of 335 | 10 of 314 | 14 of 485 | 14 of 443 |
-| Narration lines per minute | 33 | 32 | 41 | 39 |
+### Fixed camera
 
-- **Without `--fixed-camera`, RF-DETR gives each object 0.40 to 0.66 fewer IDs** (95% interval) and YOLOX-S 0.44 to 0.82 fewer. With it, the gain is 0.07 to 0.17 and 0.03 to 0.11.
-- **Mixed IDs are about as many as before, among far fewer IDs.** Their share therefore rises without `--fixed-camera`, by 0.2 to 2.0 points with RF-DETR and 0.1 to 2.3 with YOLOX-S. With it, there is no clear change.
-- Boxes found and matching tracks do not change.
+The same 100 videos as above. Without `--fixed-camera`:
 
-**Look-alikes.** Only some objects are labelled, so mix-ups among the others do not show in the table. Two objects of one class that are seen at the same time are certainly different. On the tuning videos with RF-DETR, 4.5% of such pairs are similar enough to be taken for each other after more than two seconds, against 6.5% with the color rule of 0.6.0. For an object lost for up to two seconds the limit is looser and 25% would pass. A similar object that appears within two seconds of losing the first one can therefore take its ID.
+| | Release | IDs per object | Time under the main ID | Mixed IDs | Narration lines per minute |
+|---|---|---|---|---|---|
+| YOLOX-S | 0.6.0 | 1.89 | 82.0% | 8 of 508 | 39 |
+| | 0.7.0 | 1.27 | 93.2% | 9 of 337 | 33 |
+| | 0.7.1 | 1.31 | 92.6% | 8 of 349 | 33 |
+| RF-DETR Medium | 0.6.0 | 1.88 | 84.2% | 11 of 671 | 48 |
+| | 0.7.0 | 1.37 | 92.0% | 13 of 483 | 41 |
+| | 0.7.1 | 1.43 | 90.6% | 10 of 505 | 41 |
 
-The settings were chosen on the 100 tuning videos, and the 100 videos in the tables were run once. The camera is fixed in all of them, so returns with a moving camera have not been measured.
+With `--fixed-camera`:
+
+| | Release | IDs per object | Time under the main ID | Mixed IDs | Narration lines per minute |
+|---|---|---|---|---|---|
+| YOLOX-S | 0.6.0 | 1.26 | 94.0% | 9 of 335 | 33 |
+| | 0.7.0 | 1.19 | 95.2% | 10 of 314 | 32 |
+| | 0.7.1 | 1.21 | 95.0% | 9 of 320 | 32 |
+| RF-DETR Medium | 0.6.0 | 1.38 | 92.3% | 14 of 485 | 41 |
+| | 0.7.0 | 1.26 | 94.2% | 14 of 443 | 39 |
+| | 0.7.1 | 1.30 | 93.6% | 11 of 460 | 40 |
+
+Compared with 0.6.0, release 0.7.1 gives each object 0.36 to 0.58 fewer IDs with RF-DETR (95% interval) and 0.41 to 0.77 fewer with YOLOX-S, or 0.04 to 0.13 and 0.02 to 0.09 fewer with `--fixed-camera`. About as many IDs are mixed. Because there are fewer IDs in total, their share rises by 0.0 to 1.6 points with YOLOX-S without `--fixed-camera`. Otherwise there is no clear change.
+
+### Moving camera
+
+100 other videos of the same dataset, 38 minutes, in which the camera moves:
+
+| | Release | IDs per object | Time under the main ID | Mixed IDs | Narration lines per minute |
+|---|---|---|---|---|---|
+| YOLOX-S | 0.6.0 | 2.45 | 70.9% | 10 of 787 | 54 |
+| | 0.7.0 | 1.43 | 87.7% | 26 of 434 | 47 |
+| | 0.7.1 | 1.56 | 85.8% | 20 of 488 | 48 |
+| RF-DETR Medium | 0.6.0 | 2.57 | 71.1% | 34 of 1039 | 81 |
+| | 0.7.0 | 1.60 | 84.9% | 40 of 622 | 70 |
+| | 0.7.1 | 1.78 | 82.8% | 40 of 700 | 71 |
+
+- **Objects keep their ID much more often than in 0.6.0.** The 95% interval is 0.73 to 1.06 fewer IDs per object with YOLOX-S and 0.62 to 1.00 with RF-DETR.
+- **More IDs are mixed than in 0.6.0.** Their share rises by 1.3 to 4.8 points with YOLOX-S and 0.7 to 4.3 with RF-DETR. Against 0.7.0 it falls with YOLOX-S. With RF-DETR there is no clear change.
+
+### Traffic
+
+Nine held-out [KITTI](kitti.md) sequences filmed from a driving car, 170 labelled vehicles found with RF-DETR and 146 with YOLOX-S at `--input 1248x384`. An ID counts for a vehicle after three matching frames.
+
+| | Release | IDs per vehicle | Mixed IDs |
+|---|---|---|---|
+| YOLOX-S | 0.6.0 | 1.25 | 11 of 171 (6%) |
+| | 0.7.0 | 1.19 | 32 of 115 (28%) |
+| | 0.7.1 | 1.22 | 14 of 163 (9%) |
+| RF-DETR Medium | 0.6.0 | 1.39 | 12 of 223 (5%) |
+| | 0.7.0 | 1.22 | 41 of 152 (27%) |
+| | 0.7.1 | 1.27 | 11 of 205 (5%) |
+
+Release 0.7.1 brings the mixed IDs back to about the level of 0.6.0. Nine sequences are too few to rule out a small difference: the 95% interval is −2.5 to 3.9 points with RF-DETR and −0.8 to 6.0 with YOLOX-S.
+
+### Limits
+
+- Only some objects are labelled, so mix-ups among the others do not show in the tables.
+- Objects that look alike can still be mixed up, above all when a similar one appears nearby within two seconds of losing the first.
+- The settings were chosen on the 100 tuning videos and on the other 12 KITTI sequences. The videos with a moving camera and the nine KITTI sequences were run once with the final settings. The 100 fixed-camera videos had been used once before, for 0.7.0.
+
+The per-video results are in `runs/moving-20261226/`, which is not in the repository.
 
 ## Method
 
-The data is the validation split of the [Perception Test](https://github.com/google-deepmind/perception_test) (Google DeepMind, CC BY 4.0). `scripts/indoor_eval.py` draws 100 videos at random from the 3,236 that have a fixed camera and at least three objects with a matching COCO class. No setting was tuned on them.
+The data is the validation split of the [Perception Test](https://github.com/google-deepmind/perception_test) (Google DeepMind, CC BY 4.0). `scripts/indoor_eval.py` draws 100 videos at random from the 3,236 that have a fixed camera and at least three objects with a matching COCO class. No setting was tuned on them. The videos with a moving camera are drawn the same way from 592.
 
 Labels come about once per second. A track counts when it is confirmed, was seen by the latest detector call, has a matching class and overlaps the label with an IoU of at least 0.5. A glass may be a cup or a wine glass. People are left out. Intervals come from 500 resamplings of the videos.
 
@@ -181,6 +226,7 @@ python scripts/indoor_eval.py run data/perception_test runs/indoor large --backe
 python scripts/indoor_eval.py run data/perception_test runs/indoor rfdetr --backend rfdetr-m --keep-confidence 0.1 --fixed-camera
 python scripts/indoor_eval.py score data/perception_test runs/indoor ssdlite yolox-s-keep fixed large rfdetr
 python scripts/indoor_eval.py fetch data/perception_tune --exclude data/perception_test  # other videos for tuning
+python scripts/indoor_eval.py fetch data/perception_moving --moving-camera
 ```
 
 `--shard 0/4` runs the first of four parts, so several processes can share the work.

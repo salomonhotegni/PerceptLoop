@@ -149,7 +149,7 @@ A change is narrated once it has lasted two seconds, so an object that flickers 
 
 With object memory (`--db` or the memory policy), lines use object IDs that persist in the database. Without memory, `--narrate` turns on tracking and uses track IDs. Video files are stamped with the source second and live sources with the local time. Lines report what the detector, tracker and memory conclude. An object that is no longer seen may still be there, and a new ID may be an object seen before.
 
-An object that returns within 30 seconds is recognized by its colors and keeps its ID. On [100 indoor videos](docs/indoor.md#returning-objects), with `--keep-confidence 0.1`, each object got 1.3 IDs on average with YOLOX-S and 1.4 with RF-DETR, where 1 is ideal. An object that looks much the same can be taken for the old one.
+An object that returns within 30 seconds is recognized by its colors, size and place, and usually keeps its ID. On [100 indoor videos](docs/indoor.md#returning-objects) from a fixed camera, with `--keep-confidence 0.1`, each object got 1.3 IDs on average with YOLOX-S and 1.4 with RF-DETR, where 1 is ideal. On 100 others with a moving camera it was 1.6 and 1.8. An object that looks much the same can be taken for the old one. With a moving camera, 4% to 6% of the IDs mixed two objects, and in traffic 5% to 9%.
 
 ### Keep identities with a fixed camera
 

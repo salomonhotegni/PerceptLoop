@@ -77,7 +77,9 @@ def test_fetch_can_leave_out_videos_already_used(indoor, tmp_path, monkeypatch):
     with zipfile.ZipFile(tmp_path / "new" / "valid_annotations.zip", "w") as z:
         z.writestr("all_valid.json", json.dumps(data))
     monkeypatch.setattr(indoor, "Remote", lambda url: 1 / 0)
-    args = argparse.Namespace(data=tmp_path / "new", exclude=tmp_path / "old", count=1)
+    args = argparse.Namespace(
+        data=tmp_path / "new", exclude=tmp_path / "old", count=1, moving_camera=False
+    )
     with pytest.raises(ZeroDivisionError):
         indoor.fetch(args)
     assert list(json.loads((tmp_path / "new" / "chosen.json").read_text())) == ["b"]

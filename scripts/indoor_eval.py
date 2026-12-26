@@ -1,6 +1,7 @@
-"""Compare detectors and tracking options on fixed-camera indoor videos of Perception Test.
+"""Compare detectors and tracking options on indoor videos of Perception Test.
 
 `fetch` picks videos by a fixed random rule and downloads only those out of the 70 GB archive.
+The camera is fixed in them, or moving with `--moving-camera`.
 `run` processes them with the memory policy, a database and narration. `score` compares the
 confirmed tracks and memory objects with the labelled boxes, about one frame per second.
 
@@ -113,7 +114,7 @@ def fetch(args: argparse.Namespace) -> None:
         k
         for k, v in data.items()
         if k not in used
-        and not v["metadata"]["is_camera_moving"]
+        and v["metadata"]["is_camera_moving"] == args.moving_camera
         and sum(len(o["frame_ids"]) >= 5 for o, _ in objects(v)) >= 3
     )
     chosen = sorted(random.Random(0).sample(eligible, args.count))
@@ -280,6 +281,7 @@ def main() -> None:
     p.add_argument("data", type=Path)
     p.add_argument("--count", type=int, default=100)
     p.add_argument("--exclude", type=Path, help="data folder whose videos must not be drawn again")
+    p.add_argument("--moving-camera", action="store_true", help="draw videos with a moving camera")
     p = commands.add_parser("run", help="process the videos with one setup")
     p.add_argument("data", type=Path)
     p.add_argument("output", type=Path)

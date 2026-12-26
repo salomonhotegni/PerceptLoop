@@ -34,11 +34,22 @@ NEAR_CLEAR = 2.0
 # Overlap at which two tracks of one class count as one object.
 DUPLICATE_IOU = 0.5
 DUPLICATE_COVER = 0.8
-# Similarity to the stored views at which a new track is taken for a lost object, the same for
-# an object lost for up to NEAR_SECONDS, and the lead it needs over the next candidate.
+# Similarity to the stored views at which a new track is taken for a lost object. It rises by
+# CROWD_STEP with each further object of the class seen lately, because look-alikes get likelier.
 VIEW_SIMILARITY = 0.8
-RECENT_SIMILARITY = 0.6
+CROWD_STEP = 0.01
+CROWD_SIMILARITY = 0.9
+# Lead over a candidate that must be another object.
 VIEW_MARGIN = 0.02
+# Similarity that is enough close to where an object was lost up to NEAR_SECONDS ago, and the
+# area ratio allowed for any other match.
+RECENT_SIMILARITY = 0.7
+RETURN_AREA = 4.0
+# With up to FEW objects of the class seen lately, "close" is wider and any size may match.
+FEW = 3
+FEW_SIMILARITY = 0.6
+FEW_DISTANCE = 2.5
+FEW_AREA = 4.0
 # Missed detections after which a track may lose its object to a new track.
 HELD_MISSES = 2
 
@@ -78,6 +89,11 @@ def shift(a: Box, b: Box) -> float:
     """Distance between the centers divided by the mean size."""
     dx, dy = (a[0] + a[2] - b[0] - b[2]) / 2, (a[1] + a[3] - b[1] - b[3]) / 2
     return float(np.hypot(dx, dy)) * 2 / max(1.0, area(a) ** 0.5 + area(b) ** 0.5)
+
+
+def scale(a: Box, b: Box) -> float:
+    """Area of the larger box divided by that of the smaller one."""
+    return max(area(a), area(b)) / max(1, min(area(a), area(b)))
 
 
 class ObjectMemory:
@@ -239,8 +255,8 @@ class ObjectMemory:
                     continue
             if overlap >= PLACE_IOU and (best is None or overlap > best[0]):
                 best = overlap, oid, similarity
-            ratio = area(box) / max(1, area(track.measurement))
-            if t - row["source_s"] <= NEAR_SECONDS and 1 / NEAR_AREA <= ratio <= NEAR_AREA:
+            recent = t - row["source_s"] <= NEAR_SECONDS
+            if recent and scale(box, track.measurement) <= NEAR_AREA:
                 near.append((shift(box, track.measurement), oid, similarity))
         if best is None and near:
             near.sort(key=lambda n: n[:2])
@@ -254,34 +270,59 @@ class ObjectMemory:
     ) -> tuple[int | None, float | None]:
         """The lost object of this class whose stored views look most like the track.
 
-        Returns no object and a score if two different objects are about equally similar.
+        One lost a moment ago nearby comes first. Returns no object and a score if two different
+        objects are about equally similar.
         """
         reserved = set(self.links.values()) - held.keys()
-        scores = sorted(
-            (
-                (self.views.score(oid, vector), oid, t - row["source_s"])
-                for oid, row in rows.items()
-                if row["label"] == track.label
-                and oid not in reserved
-                and oid in self.views
-                and 0 <= t - row["source_s"] <= self.cfg.reid_seconds
-            ),
-            reverse=True,
+        recent = {
+            oid: row
+            for oid, row in rows.items()
+            if row["label"] == track.label
+            and row["session"] == self.store.session
+            and 0 <= t - row["source_s"] <= self.cfg.reid_seconds
+        }
+        few = len(recent) <= FEW
+        distance, size, enough = (
+            (FEW_DISTANCE, FEW_AREA, FEW_SIMILARITY)
+            if few
+            else (NEAR_DISTANCE, NEAR_AREA, RECENT_SIMILARITY)
         )
-        likely = [
-            (score, oid)
-            for score, oid, gap in scores
-            if score >= (RECENT_SIMILARITY if gap <= NEAR_SECONDS else VIEW_SIMILARITY)
-        ]
+        limit = min(CROWD_SIMILARITY, VIEW_SIMILARITY + CROWD_STEP * (len(recent) - 1))
+        scores, likely = [], []
+        for oid, row in recent.items():
+            if oid in reserved or oid not in self.views:
+                continue
+            score = self.views.score(oid, vector)
+            scores.append((score, oid))
+            box = json.loads(row["box"])
+            ratio = scale(box, track.measurement)
+            near = (
+                t - row["source_s"] <= NEAR_SECONDS
+                and ratio <= size
+                and shift(box, track.measurement) <= distance
+            )
+            if score >= (enough if near else limit) and (near or few or ratio <= RETURN_AREA):
+                likely.append((near, score, oid))
         if not likely:
             return None, None
-        best, oid = likely[0]
+        near, best, oid = max(likely)
         # Two IDs that were never seen at the same time may well be one object.
-        tied = any(
+        if any(
             best - score < VIEW_MARGIN and self.views.together(oid, other)
-            for score, other, _ in scores
-        )
-        return None if tied else oid, best
+            for score, other in scores
+        ):
+            return None, best
+        if not near:
+            # The track must look more like this object than different objects look like each
+            # other: it and those in view, this object and those once seen next to it.
+            others = [
+                self.views.score(other, vector)
+                for other in self.links.values()
+                if other in recent and other in self.views and other not in held
+            ]
+            if best < max(others, default=0.0) or best < self.views.rival(oid):
+                return None, None
+        return oid, best
 
     def _double(self, track: Track, tracks: list[Track]) -> int | None:
         """The track of this class, linked or stronger, that covers the same object."""

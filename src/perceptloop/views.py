@@ -64,6 +64,11 @@ class Views:
         scores = np.sort(np.stack(self.kept[oid]) @ vector)[-BEST:]
         return min(1.0, float(scores.mean()))
 
+    def rival(self, oid: int) -> float:
+        """Highest similarity to the last view of an object once seen at the same time."""
+        others = [self.kept[other][-1] for other in self.met.get(oid, ()) if other in self.kept]
+        return max((self.score(oid, vector) for vector in others), default=0.0)
+
     def meet(self, oids: set[int]) -> None:
         """Note objects of one class seen in one frame. They must be different objects."""
         for oid in oids:
