@@ -78,7 +78,7 @@ The milestone runs one source, one capture thread, one inference consumer and op
 
 While the detector runs on the CPU, `run` limits OpenCV to one thread and restores the setting afterwards. With several, OpenCV's threads and the detector's threads compete for the same cores after every image operation, which made some detections take twice as long. With a detector on CUDA, OpenCV keeps its threads.
 
-A run with `--db` switches the file to SQLite's write-ahead log with `synchronous=NORMAL` (`Episodes.stream`) and returns to the default rollback journal on close, so a finished database is a single plain file. If another program still reads at that moment, the file stays in the log mode until a later run closes it. The default mode waited for the disk several times per detection, about 10 ms on the DS4E NVMe disk, against 0.1 ms now. The [object memory contract](object_memory.md#contract) lists the consequences.
+A run with `--db` switches the file to SQLite's write-ahead log with `synchronous=NORMAL` (`Episodes.stream`) and returns to the default rollback journal on close, so a finished database is a single plain file. If another program still reads at that moment, the file stays in the log mode until a later run closes it. The default mode waited for the disk several times per detection, about 10 ms on the DS4E NVMe disk, against 0.1 ms with the log. The [object memory contract](object_memory.md#contract) lists the consequences.
 
 Neither change affects results. On four videos on the CPU and two on the A100, all trace fields except timings, all memory events and all narration lines were identical to 0.8.0.
 
