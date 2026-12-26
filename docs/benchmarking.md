@@ -113,6 +113,29 @@ Both versions in alternation on the same cores, 300 frames per run at 30 FPS, th
 
 Several runs went at the same time on separate cores and shared one disk. **A video with much motion still overloads the CPU**, because the memory policy then runs the detector on most frames. Only this AMD EPYC 9334 server with an NVMe disk was measured. A slower disk should gain more from the second change.
 
+## Real time with release 0.8.2
+
+Release 0.8.2 also [compares looks](architecture.md#looks-in-the-tracker) in the tracker. That does not change the speed clearly. The full demo video under the conditions of the previous sections, one run per row:
+
+| Device | Version | Detector and policy | Dropped of 5,400 | Frame age p50 / p95 / p99 |
+|---|---|---|---|---|
+| 4 CPU cores | 0.8.1 | YOLOX-S, memory | 297 (5.5%) | 24.1 / 94 / 159 ms |
+| 4 CPU cores | 0.8.2 | YOLOX-S, memory | 187 (3.5%) | 24.3 / 92 / 118 ms |
+| A100, 4 CPU cores | 0.8.2 | YOLOX-S, memory | 0 | 13.0 / 22 / 24 ms |
+| A100, 10 CPU cores | 0.8.2 | RF-DETR Medium, memory | 0 | 13.1 / 26 / 32 ms |
+
+The three YOLOX-S runs went at the same time on separate cores. A repeated run on the CPU varies by about two points: in the previous section, 0.8.1 dropped 4.2%.
+
+Both versions in alternation on the same 4 CPU cores, 300 frames per run, three runs per version and video, mean values with YOLOX-S:
+
+| Video | Dropped, 0.8.1 | 0.8.2 | Frame age p95, 0.8.1 | 0.8.2 |
+|---|---|---|---|---|
+| Demo scene | 0.1% | 2.4% (runs from 0% to 7%) | 51 ms | 61 ms |
+| video_10026 | 6.6% | 6.9% | 106 ms | 108 ms |
+| video_10687 | 31.6% | 30.9% | 144 ms | 143 ms |
+
+With RF-DETR Medium on the A100 and 8 CPU cores, both versions dropped less than 2% of the same videos, and the 95th percentiles differ by at most 1 ms. These short runs have no warmup, and most of the drops probably come from the slow first detector call.
+
 ## Local observations on 13 December 2026
 
 One short run per row on the [local profile](hardware_profiles.md), SSDLite COCO_V1 FP32, 320 input, threshold 0.4, queue 2. Latencies are milliseconds.

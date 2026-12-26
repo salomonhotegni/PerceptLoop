@@ -229,28 +229,28 @@ The settings were fitted on the 100 fixed-camera tuning videos, the 100 moving-c
 
 ### Overlapping objects
 
-Up to release 0.8.1, the tracker matched boxes by overlap alone. When an object was laid on another of its class, or passed in front of it, the track could jump over, and the ID then covered both. The tracker now also [compares looks](architecture.md#looks-in-the-tracker) before each match.
+Up to release 0.8.1, the tracker matched boxes by overlap alone. When an object was laid on another of its class, or passed in front of it, the track could jump over, and the ID then covered both. Since release 0.8.2, the tracker also [compares looks](architecture.md#looks-in-the-tracker) before each match.
 
-It was compared with release 0.8.1 on 400 videos that had never been used before: 200 with a moving camera, 73 minutes, and 200 with a fixed one, 78 minutes. Both ran without `--fixed-camera`, once, with the final settings.
+Release 0.8.2 was compared with 0.8.1 on 400 videos that had not been used for tuning: 200 with a moving camera, 73 minutes, and 200 with a fixed one, 78 minutes. Both ran without `--fixed-camera`.
 
-| | IDs per object, 0.8.1 | New | 95% interval of the change | Mixed IDs, 0.8.1 | New | Change of the share in points |
+| | IDs per object, 0.8.1 | 0.8.2 | 95% interval of the change | Mixed IDs, 0.8.1 | 0.8.2 | Change of the share in points |
 |---|---|---|---|---|---|---|
-| Moving camera, RF-DETR Medium | 1.63 | 1.55 | −0.12 to −0.04 | 121 of 1227 | 88 of 1193 | −3.9 to −1.1 |
-| Moving camera, YOLOX-S | 1.35 | 1.32 | −0.07 to 0.00 | 77 of 705 | 72 of 692 | −2.4 to 1.1 |
-| Fixed camera, RF-DETR Medium | 1.27 | 1.25 | −0.04 to 0.00 | 37 of 890 | 35 of 878 | −1.3 to 0.9 |
-| Fixed camera, YOLOX-S | 1.12 | 1.13 | −0.01 to 0.03 | 11 of 594 | 12 of 598 | −0.4 to 0.7 |
-| **All four** | 1.37 | 1.33 | −0.05 to −0.02 | 246 of 3416 | 207 of 3361 | −1.7 to −0.4 |
+| Moving camera, RF-DETR Medium | 1.63 | 1.55 | −0.12 to −0.04 | 121 of 1227 | 95 of 1189 | −3.3 to −0.5 |
+| Moving camera, YOLOX-S | 1.35 | 1.34 | −0.06 to 0.02 | 77 of 705 | 72 of 699 | −2.4 to 0.9 |
+| Fixed camera, RF-DETR Medium | 1.27 | 1.25 | −0.04 to 0.00 | 37 of 890 | 35 of 879 | −1.3 to 0.9 |
+| Fixed camera, YOLOX-S | 1.12 | 1.13 | −0.01 to 0.02 | 11 of 594 | 12 of 596 | −0.4 to 0.7 |
+| **All four** | 1.37 | 1.34 | −0.05 to −0.02 | 246 of 3416 | 214 of 3363 | −1.5 to −0.2 |
 
-- **Fewer IDs are mixed**, 6.2% instead of 7.2%. IDs that are first mixed inside a single track fall from 121 to 68. Almost all of the gain comes from RF-DETR with a moving camera. For each of the other three cases alone, there is no clear change.
+- **Fewer IDs are mixed**, 6.4% instead of 7.2%. IDs that are first mixed inside a single track fall from 121 to 69. Most of the gain comes from RF-DETR with a moving camera. For each of the other three cases alone, there is no clear change.
 - **Objects are not split into more IDs.** Overall there are slightly fewer.
-- **Slightly fewer labelled boxes are found**, 47.2% instead of 47.5%, because a new track counts only from its second detection.
-- **In traffic**, on the nine KITTI sequences used twice before, 11 instead of 17 IDs are mixed, too few to be sure. The vehicles found fall from 78.8% to 77.6%.
-- **With `--fixed-camera` it did not help**, so it is off there. In a trial on the 200 fixed-camera videos, 60 instead of 52 IDs were mixed, which may be chance, and YOLOX-S gave each object 0.00 to 0.04 more IDs.
+- **Slightly fewer labelled boxes are found**, 47.3% instead of 47.5%, because a new track counts only from its second detection.
+- **In traffic**, on the nine KITTI sequences used twice before, 11 instead of 17 IDs are mixed, too few to be sure. The vehicles found fall from 78.8% to 77.7%.
+- **With `--fixed-camera` it did not help**, so it is off there. In a trial of the first version on the 200 fixed-camera videos, 60 instead of 52 IDs were mixed, which may be chance, and YOLOX-S gave each object 0.00 to 0.04 more IDs.
 - **It costs 0.1 to 1.2 ms per frame** at the median on one core of an AMD EPYC 9334, on four example videos.
 
 Many of the remaining mix-ups come from the detector. It often draws one box around two stacked books, or around parts of two parked cars. The labels are also exact only about once per second, so some of the jumps counted between overlapping objects may not be real.
 
-The settings were chosen on the 200 tuning videos of the previous sections and the 12 KITTI tuning sequences, where the mixed IDs fell from 168 to 132.
+The settings were chosen on the 200 tuning videos of the previous sections and the 12 KITTI tuning sequences, where the mixed IDs fell from 168 to 130. The 400 videos were run twice. In the first run, 207 of 3361 IDs were mixed. After it, the check was turned off for boxes that have not moved, because dimming light in the synthetic demo scene had split a television. The table shows the second run.
 
 ### Limits
 

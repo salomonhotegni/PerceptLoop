@@ -20,6 +20,8 @@ constexpr double kGate = 0.25;                // Overlap that any match needs.
 // A detection that looks less similar to a track than this belongs to another object. The
 // limit is kLookNear if the detection also overlaps another track of the class by kNear.
 constexpr double kLook = 0.6, kLookNear = 0.8, kNear = 0.1;
+// At this overlap the box has not moved, so another look means other light, not another object.
+constexpr double kStill = 0.9;
 constexpr double kKeep = 0.8;  // Weight of the earlier views in the look of a track.
 
 double center_x(const Box& b) { return static_cast<double>(b.left + b.right) / 2; }
@@ -138,8 +140,8 @@ Tracker::Tracker(TrackerOptions options) : options_(options) {
 }
 
 // Whether a detection that overlaps track i shows a different object.
-bool Tracker::differs(std::size_t i, const Detection& d) const {
-    if (states_[i].look.empty() || d.look.empty()) return false;
+bool Tracker::differs(std::size_t i, const Detection& d, double overlap) const {
+    if (states_[i].look.empty() || d.look.empty() || overlap >= kStill) return false;
     const double alike = similarity(states_[i].look, d.look);
     if (alike < kLook || alike >= kLookNear) return alike < kLook;
     for (std::size_t k = 0; k < states_.size(); ++k) {
@@ -180,7 +182,7 @@ void Tracker::associate(double t, const std::vector<Detection>& detections,
         for (std::size_t j = 0; j < detections.size(); ++j) {
             if (detections[j].label != state.last.label) continue;
             double score = iou(box, detections[j].box);
-            if (score < kGate || differs(i, detections[j])) continue;
+            if (score < kGate || differs(i, detections[j], score)) continue;
             // Favor uninterrupted matches during same-class overlap.
             if (options_.flow && state.misses) score *= std::pow(0.9, state.misses);
             pairs.emplace_back(-score, i, j);
@@ -237,7 +239,7 @@ void Tracker::continue_weak(double t, const std::vector<Detection>& weak) {
         for (std::size_t j = 0; j < weak.size(); ++j) {
             if (weak[j].label != state.last.label) continue;
             const double score = iou(box, weak[j].box);
-            if (score < options_.weak_iou || differs(i, weak[j])) continue;
+            if (score < options_.weak_iou || differs(i, weak[j], score)) continue;
             pairs.emplace_back(-score, i, j);
         }
     }

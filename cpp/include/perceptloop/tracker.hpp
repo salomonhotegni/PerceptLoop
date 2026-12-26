@@ -109,7 +109,7 @@ private:
         std::vector<float> look;
     };
 
-    bool differs(std::size_t i, const Detection& d) const;
+    bool differs(std::size_t i, const Detection& d, double overlap) const;
     void remember();
     void associate(double t, const std::vector<Detection>& detections, std::vector<bool>& used);
     void recover(double t, const std::vector<Detection>& detections, std::vector<bool>& used);

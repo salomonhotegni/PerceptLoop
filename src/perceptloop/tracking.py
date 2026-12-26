@@ -21,6 +21,8 @@ GATE = 0.25  # Overlap that any match needs.
 LOOK = 0.6
 LOOK_NEAR = 0.8
 NEAR = 0.1
+# At this overlap the box has not moved, so another look means other light, not another object.
+STILL = 0.9
 KEEP = 0.8  # Weight of the earlier views in the look of a track.
 
 
@@ -306,10 +308,10 @@ class Tracker:
                     self.states[i].correct(detections[j], t)
                 used.add(j)
 
-    def _differs(self, i: int, d: Detection, look: Look | None) -> bool:
+    def _differs(self, i: int, d: Detection, overlap: float, look: Look | None) -> bool:
         """Whether a detection that overlaps track i shows a different object."""
         kept = self.states[i].look
-        if look is None or kept is None or (seen := look(d.box)) is None:
+        if look is None or kept is None or overlap >= STILL or (seen := look(d.box)) is None:
             return False
         similarity = float(kept @ seen)
         return similarity < LOOK or (
@@ -342,7 +344,7 @@ class Tracker:
                 if (
                     d.label == state.last.label
                     and (score := iou(box, d.box)) >= self.weak_iou
-                    and not self._differs(i, d, look)
+                    and not self._differs(i, d, score, look)
                 ):
                     pairs.append((-score, i, j))
         used = set()
@@ -385,7 +387,7 @@ class Tracker:
                     if (
                         d.label == s.last.label
                         and (score := iou(box, d.box)) >= GATE
-                        and not self._differs(i, d, look)
+                        and not self._differs(i, d, score, look)
                     ):
                         if self.flow and s.misses:
                             # Favor uninterrupted matches during same-class overlap.

@@ -138,6 +138,7 @@ When one object covers another of its class, the box of the front one can overla
 - The look is the 240-number view that memory uses to [recognize returning objects](object_memory.md#contract). `perceptloop.views.Looks` computes it once per box and frame for both.
 - A track keeps one blended look: 0.8 times the old one plus 0.2 times the new one at each detection of at least `confidence`. Weaker detections are compared but not blended in.
 - The similarity must reach 0.6, or 0.8 if the detection also overlaps another confirmed track of the class by at least 0.1 IoU. Boxes under six pixels on a side are matched by overlap alone.
+- A detection that overlaps the predicted box by at least 0.9 IoU always fits. The object has not moved, so it looks different because the light or its picture changed.
 - People are never compared. The labels excluded from memory are excluded here too.
 
 `Tracker.update` takes the function that gives the look of a box as the optional `look`. The pipeline passes it whenever memory matches objects by views, except with `fixed_camera`, `flow` or asynchronous inference. With `fixed_camera`, a new track takes the ID of the object last seen in its place, so the check brought [nothing](indoor.md#overlapping-objects). Without it, the tracker works by overlap as before. In the C++ tracker, the caller sets `Detection::look`, and `perceptloop-run` leaves it empty because it has no memory. The [indoor evaluation](indoor.md#overlapping-objects) has the measurements.

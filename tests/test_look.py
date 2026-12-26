@@ -8,6 +8,7 @@ from perceptloop.tracking import Tracker
 from perceptloop.views import Looks
 
 BOX = (100, 100, 200, 200)
+MOVED = (110, 100, 210, 200)  # Overlaps BOX by 0.82.
 
 
 def unit(degrees):
@@ -15,7 +16,7 @@ def unit(degrees):
     return np.array([np.cos(np.radians(degrees)), np.sin(np.radians(degrees))], "<f4")
 
 
-def follow(second, *, label="book", others=(), confidence=0.9, box=BOX, **options):
+def follow(second, *, label="book", others=(), confidence=0.9, box=MOVED, **options):
     """Track IDs in a third frame, after two frames that show BOX at 0 degrees."""
     tracker = Tracker(start_confidence=0.5, **options)
     first = [Detection(BOX, label, 0.9), *(Detection(b, label, 0.9) for b in others)]
@@ -29,6 +30,11 @@ def follow(second, *, label="book", others=(), confidence=0.9, box=BOX, **option
 def test_track_does_not_jump_to_an_object_that_looks_different():
     assert follow(30) == [1]
     assert follow(60) == [2]
+
+
+def test_object_that_did_not_move_may_look_different():
+    assert follow(90, box=BOX) == [1]
+    assert follow(90, box=(103, 100, 203, 200)) == [1]
 
 
 def test_limit_is_stricter_next_to_another_object_of_the_class():
@@ -70,7 +76,7 @@ def test_look_follows_slow_changes_and_survives_a_fork():
             i / 30, [Detection(BOX, "book", 0.9)], look=lambda _, i=i: unit(3 * i)
         )
     assert [t.id for t in tracks] == [1]
-    found = [Detection(BOX, "book", 0.9)]
+    found = [Detection(MOVED, "book", 0.9)]
     assert [t.id for t in tracker.fork().update(2.0, found, look=lambda _: unit(0))][-1] == 2
 
 

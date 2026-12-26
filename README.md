@@ -6,7 +6,7 @@
 
 PerceptLoop detects, tracks and remembers objects in live or recorded video, in real time. It can describe events as they happen and answer questions about what it saw. It is a research prototype for studying when to run a detector, how to keep tracks between detections, and what to retain in memory.
 
-**Real time, measured.** On a three-minute 1280 × 720 video played at 30 frames per second, with the default YOLOX-S detector, memory and narration on, PerceptLoop 0.8.1 processed all 5,400 frames on an NVIDIA A100, half of them within 14 ms of being read. On 4 CPU cores it processed 96% of the frames, half within 25 ms. When it cannot keep up, it drops old frames, counts them and stays live. [Conditions and more results](docs/benchmarking.md#real-time-with-release-081)
+**Real time, measured.** On a three-minute 1280 × 720 video played at 30 frames per second, with the default YOLOX-S detector, memory and narration on, PerceptLoop 0.8.2 processed all 5,400 frames on an NVIDIA A100, half of them within 14 ms of being read. On 4 CPU cores it processed 96% of the frames, half within 25 ms. When it cannot keep up, it drops old frames, counts them and stays live. [Conditions and more results](docs/benchmarking.md#real-time-with-release-082)
 
 - **Detect and track.** Run YOLOX, RF-DETR or TorchVision SSDLite on CPU or CUDA, on every frame or only when needed, with fixed, motion-based or resource-aware scheduling. Capture drops are counted separately from deliberate skips.
 - **Remember.** Opt in to SQLite to recall objects and query a scene. Inferred object returns and relationships are hypotheses.
@@ -19,13 +19,13 @@ PerceptLoop detects, tracks and remembers objects in live or recorded video, in 
 Use Python 3.11–3.13 in a virtual environment. Install the latest release from GitHub:
 
 ```bash
-python -m pip install "perceptloop[yolox] @ git+https://github.com/salomonhotegni/PerceptLoop.git@v0.8.1"
+python -m pip install "perceptloop[yolox] @ git+https://github.com/salomonhotegni/PerceptLoop.git@v0.8.2"
 perceptloop --version
 ```
 
 This installs the `perceptloop` command and the packages for the default detector, YOLOX-S, on the CPU. For an NVIDIA GPU, see [Run on your video](#run-on-your-video).
 
-Or download `perceptloop-0.8.1-py3-none-any.whl` from the [latest release](https://github.com/salomonhotegni/PerceptLoop/releases/latest), verify it against `SHA256SUMS`, and run `python -m pip install "./perceptloop-0.8.1-py3-none-any.whl[yolox]"`.
+Or download `perceptloop-0.8.2-py3-none-any.whl` from the [latest release](https://github.com/salomonhotegni/PerceptLoop/releases/latest), verify it against `SHA256SUMS`, and run `python -m pip install "./perceptloop-0.8.2-py3-none-any.whl[yolox]"`.
 
 **Upgrading from 0.2.0:** the default detector changed from SSDLite to YOLOX-S, so install the `yolox` packages as above. To keep the old behavior, add `--backend ssdlite` to `run` and `benchmark`.
 
@@ -149,7 +149,7 @@ A change is narrated once it has lasted two seconds, so an object that flickers 
 
 With object memory (`--db` or the memory policy), lines use object IDs that persist in the database. Without memory, `--narrate` turns on tracking and uses track IDs. Video files are stamped with the source second and live sources with the local time. Lines report what the detector, tracker and memory conclude. An object that is no longer seen may still be there, and a new ID may be an object seen before.
 
-An object that returns within 30 seconds is recognized by its colors and its place, and usually keeps its ID. The place is corrected when the camera moves. On [100 indoor videos](docs/indoor.md#returning-objects) from a fixed camera, with `--keep-confidence 0.1`, each object got 1.2 IDs on average with YOLOX-S and 1.3 with RF-DETR, where 1 is ideal. On 200 others with a moving camera it was 1.3 and 1.5. An object that looks much the same can be taken for the old one. With a fixed camera, 3% to 4% of the IDs mixed two objects, with a moving one 7% to 8%, and in traffic 3% to 6%.
+An object that returns within 30 seconds is recognized by its colors and its place, and usually keeps its ID. The place is corrected when the camera moves. The tracker also compares looks, so that an ID does not jump to a similar object that covers the first. On [200 indoor videos](docs/indoor.md#overlapping-objects) from a fixed camera, with `--keep-confidence 0.1`, each object got 1.13 IDs on average with YOLOX-S and 1.25 with RF-DETR, where 1 is ideal. On 200 others with a moving camera it was 1.34 and 1.55. Objects that look much the same can still be mixed up. With a fixed camera, 2% to 4% of the IDs mixed two objects, with a moving one 8% to 10%, and in traffic 2% to 4%.
 
 ### Keep identities with a fixed camera
 
