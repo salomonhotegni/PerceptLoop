@@ -72,6 +72,10 @@ void run(std::istream& in, std::ostream& out, Tracker tracker) {
             fields >> d.box.left >> d.box.top >> d.box.right >> d.box.bottom >> d.confidence;
             std::getline(fields >> std::ws, d.label);
             frame->detections->push_back(std::move(d));
+        } else if (kind == "look" && frame->detections && !frame->detections->empty()) {
+            auto& look = frame->detections->back().look;
+            for (float value; fields >> value;) look.push_back(value);
+            if (fields.eof() && !look.empty()) fields.clear();
         } else if (kind == "region") {
             Box b;
             fields >> b.left >> b.top >> b.right >> b.bottom;

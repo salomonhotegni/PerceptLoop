@@ -8,16 +8,19 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import cv2
+import numpy as np
 
 from perceptloop.core import Detection, Image
 from perceptloop.flow import Motion
 from perceptloop.tracking import Box, Track, Tracker
+from perceptloop.views import Looks
 
 TIE_PX = 1e-9
 VARIANTS = {
     "default": {},
     "flow": {"flow": True},
     "weak": {"start_confidence": 0.5, "weak_iou": 0.3},
+    "look": {"start_confidence": 0.5, "weak_iou": 0.3},
     "recover-overlap": {"recover_overlap": True, "confirmed_miss_limit": 6, "hide_stale": True},
     "recover-last": {
         "recover_last_observation": True,
@@ -33,6 +36,7 @@ class Step:
     detections: list[Detection] | None
     region: Box | None = None
     motion: Motion | None = None
+    looks: dict[Box, np.ndarray] | None = None
 
 
 @dataclass
@@ -68,6 +72,8 @@ def encode(steps: Iterable[Step]) -> str:
         lines.append(f"frame {s.t!r} {'predict' if s.detections is None else 'detect'}")
         for d in s.detections or []:
             lines.append(f"det {' '.join(map(str, d.box))} {d.confidence!r} {d.label}")
+            if s.looks and (look := s.looks.get(d.box)) is not None:
+                lines.append(f"look {' '.join(repr(float(v)) for v in look)}")
         if s.region:
             lines.append(f"region {' '.join(map(str, s.region))}")
         if s.motion:
@@ -154,7 +160,8 @@ def python_tracks(
             step.motion = tracker.motion
         else:
             tracker.motion = step.motion
-        tracks = tracker.update(step.t, step.detections, step.region)
+        look = step.looks.get if step.looks is not None else None
+        tracks = tracker.update(step.t, step.detections, step.region, look=look)
         corners = {}
         for s in tracker.states:
             (x, y), (left, top, r, b) = s.filter.statePost[:2, 0], s.last.box
@@ -207,8 +214,12 @@ def main() -> None:
         row = {"frames": len(steps), "detections": sum(len(s.detections or []) for s in steps)}
         for name, options in VARIANTS.items():
             for step in steps:
-                step.motion = None
+                step.motion = step.looks = None
             images = (im for im, _ in zip(frames(source), steps, strict=False))
+            if name == "look":
+                for step, image in zip(steps, images, strict=True):
+                    looks = Looks(image)
+                    step.looks = {d.box: looks.view(d.box) for d in step.detections or []}
             expected = python_tracks(steps, options, images if options.get("flow") else None)
             diff = replay(args.binary, steps, expected, options)
             failed |= bool(diff.mismatches)

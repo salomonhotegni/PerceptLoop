@@ -25,6 +25,9 @@ struct Detection {
     Box box;
     std::string label;
     double confidence = 0;
+    // Unit vector for what the box shows, or empty. A track does not jump to an object that
+    // looks different.
+    std::vector<float> look = {};
 };
 
 struct Track {
@@ -103,8 +106,11 @@ private:
         int misses = 0;
         bool observed = true;
         AxisFilter x, y;
+        std::vector<float> look;
     };
 
+    bool differs(std::size_t i, const Detection& d) const;
+    void remember();
     void associate(double t, const std::vector<Detection>& detections, std::vector<bool>& used);
     void recover(double t, const std::vector<Detection>& detections, std::vector<bool>& used);
     void continue_weak(double t, const std::vector<Detection>& weak);

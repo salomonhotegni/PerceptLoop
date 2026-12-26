@@ -1,8 +1,11 @@
 #include "perceptloop/tracker.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <set>
 #include <stdexcept>
+#include <string>
 #include <tuple>
 
 #include "round.hpp"
@@ -13,6 +16,11 @@ namespace {
 constexpr std::size_t kMaxTracks = 256;
 constexpr double kMeasurementNoise = 9;
 constexpr double kAccelerationNoise = 10000;  // (100 px/s^2)^2
+constexpr double kGate = 0.25;                // Overlap that any match needs.
+// A detection that looks less similar to a track than this belongs to another object. The
+// limit is kLookNear if the detection also overlaps another track of the class by kNear.
+constexpr double kLook = 0.6, kLookNear = 0.8, kNear = 0.1;
+constexpr double kKeep = 0.8;  // Weight of the earlier views in the look of a track.
 
 double center_x(const Box& b) { return static_cast<double>(b.left + b.right) / 2; }
 double center_y(const Box& b) { return static_cast<double>(b.top + b.bottom) / 2; }
@@ -20,6 +28,25 @@ double center_y(const Box& b) { return static_cast<double>(b.top + b.bottom) / 2
 bool covered(const Box& box, const std::optional<Box>& region) {
     return !region || (region->left <= box.left && region->top <= box.top &&
                        box.right <= region->right && box.bottom <= region->bottom);
+}
+
+// People are never compared by look.
+bool person(const std::string& label) {
+    const auto space = [](unsigned char c) { return std::isspace(c) != 0; };
+    const auto first = std::find_if_not(label.begin(), label.end(), space);
+    const auto last = std::find_if_not(label.rbegin(), label.rend(), space).base();
+    std::string name(first, first < last ? last : first);
+    std::transform(name.begin(), name.end(), name.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    static const std::set<std::string> people = {"person", "people", "human", "face", "pedestrian"};
+    return people.contains(name);
+}
+
+double similarity(const std::vector<float>& a, const std::vector<float>& b) {
+    if (a.size() != b.size()) throw std::invalid_argument("Looks differ in length");
+    double sum = 0;
+    for (std::size_t k = 0; k < a.size(); ++k) sum += static_cast<double>(a[k]) * b[k];
+    return sum;
 }
 
 }  // namespace
@@ -110,6 +137,39 @@ Tracker::Tracker(TrackerOptions options) : options_(options) {
     }
 }
 
+// Whether a detection that overlaps track i shows a different object.
+bool Tracker::differs(std::size_t i, const Detection& d) const {
+    if (states_[i].look.empty() || d.look.empty()) return false;
+    const double alike = similarity(states_[i].look, d.look);
+    if (alike < kLook || alike >= kLookNear) return alike < kLook;
+    for (std::size_t k = 0; k < states_.size(); ++k) {
+        const auto& s = states_[k];
+        if (k != i && s.hits >= 2 && s.last.label == d.label && iou(s.box(), d.box) >= kNear) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Blend the look of each clearly seen object.
+void Tracker::remember() {
+    for (auto& s : states_) {
+        const auto& seen = s.last.look;
+        if (!s.observed || seen.empty() || s.last.confidence < options_.start_confidence ||
+            person(s.last.label)) {
+            continue;
+        }
+        if (s.look.empty()) {
+            s.look = seen;
+            continue;
+        }
+        for (std::size_t k = 0; k < seen.size(); ++k) {
+            s.look[k] = static_cast<float>(kKeep) * s.look[k] +
+                        static_cast<float>(1 - kKeep) * seen[k];
+        }
+    }
+}
+
 // Greedy matching within a class, best overlap first. Ties go to the older track.
 void Tracker::associate(double t, const std::vector<Detection>& detections,
                         std::vector<bool>& used) {
@@ -120,7 +180,7 @@ void Tracker::associate(double t, const std::vector<Detection>& detections,
         for (std::size_t j = 0; j < detections.size(); ++j) {
             if (detections[j].label != state.last.label) continue;
             double score = iou(box, detections[j].box);
-            if (score < 0.25) continue;
+            if (score < kGate || differs(i, detections[j])) continue;
             // Favor uninterrupted matches during same-class overlap.
             if (options_.flow && state.misses) score *= std::pow(0.9, state.misses);
             pairs.emplace_back(-score, i, j);
@@ -177,7 +237,8 @@ void Tracker::continue_weak(double t, const std::vector<Detection>& weak) {
         for (std::size_t j = 0; j < weak.size(); ++j) {
             if (weak[j].label != state.last.label) continue;
             const double score = iou(box, weak[j].box);
-            if (score >= options_.weak_iou) pairs.emplace_back(-score, i, j);
+            if (score < options_.weak_iou || differs(i, weak[j])) continue;
+            pairs.emplace_back(-score, i, j);
         }
     }
     std::sort(pairs.begin(), pairs.end());
@@ -234,6 +295,7 @@ std::vector<Track> Tracker::update(double t, const std::optional<std::vector<Det
                 states_.emplace_back(++uid_, strong[j], t);
             }
         }
+        remember();
     }
 
     std::vector<Track> tracks;

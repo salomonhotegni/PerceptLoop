@@ -25,6 +25,7 @@ from .recovery import RecoveryPlanner
 from .scheduling import Load, Scheduler
 from .streaming import OfflineFrames, Stream
 from .tracking import Track, Tracker
+from .views import Looks
 
 # OpenCV uses BGR. Keep detector vocabulary separate from display annotations.
 _CLASS_COLORS = {
@@ -254,7 +255,8 @@ def _process(
         or narration is not None
         else None
     )
-    # The flow option has its own estimate, and the detector thread returns older frames.
+    # The flow option has its own estimate, and the detector thread returns older frames. With a
+    # fixed camera, an ID belongs to a place, so looks in the tracker did not help.
     moving = memory and memory.views and not (cfg.fixed_camera or cfg.flow or worker)
     camera = Camera() if moving else None
     narrator = (
@@ -428,7 +430,12 @@ def _process(
                     decision.reason == "refresh" and decision.gap_ms + 1e-6 < decision.spacing_ms
                 )
                 inferred += 1
-            tracks = tracker.update(t, detections, decision.roi, move) if tracker else []
+            looks = Looks(frame.image) if camera else None
+            tracks = (
+                tracker.update(t, detections, decision.roi, move, looks and looks.view)
+                if tracker
+                else []
+            )
             if memory and not worker:
                 memory.update(
                     t,
@@ -438,6 +445,7 @@ def _process(
                     roi=decision.roi,
                     detections=detections,
                     load=load,
+                    looks=looks,
                 )
             if narrator:
                 narrator.update(t, tracks, memory.last_events if memory else None)

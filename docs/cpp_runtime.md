@@ -59,6 +59,7 @@ Link `perceptloop_tracker` and include `perceptloop/tracker.hpp`, or run the `pe
 | `frame T detect` | New frame at T seconds. The detector ran |
 | `frame T predict` | New frame. The detector was skipped, so tracks are only predicted |
 | `det LEFT TOP RIGHT BOTTOM SCORE LABEL` | A detection in this frame. The label can contain spaces |
+| `look V1 V2 ...` | What the last detection shows, as a unit vector. Optional. A track does not take a detection that [looks different](architecture.md#looks-in-the-tracker) |
 | `region LEFT TOP RIGHT BOTTOM` | The detector saw only this region |
 | `motion`, `camera DX DY`, `local ID DX DY` | Optical-flow estimate for this frame |
 

@@ -1,6 +1,7 @@
 """Online class-gated association with independent constant-velocity center filters."""
 
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 from math import sqrt
 
@@ -12,6 +13,15 @@ from .core import EXCLUDED, Detection, Image
 from .flow import Motion, estimate, thumbnail
 
 Box = tuple[int, int, int, int]
+Look = Callable[[Box], np.ndarray | None]
+
+GATE = 0.25  # Overlap that any match needs.
+# A detection that looks less similar to a track than this belongs to another object. The
+# limit is LOOK_NEAR if the detection also overlaps another track of the class by NEAR.
+LOOK = 0.6
+LOOK_NEAR = 0.8
+NEAR = 0.1
+KEEP = 0.8  # Weight of the earlier views in the look of a track.
 
 
 def covered(box: Box, roi: Box | None) -> bool:
@@ -49,6 +59,7 @@ class _State:
         self.hits = 1
         self.misses = 0
         self.observed = True
+        self.look: np.ndarray | None = None
         self.zoom = 1.0  # Growth by camera motion since the last measurement.
         self.filter = cv2.KalmanFilter(4, 2, 0, cv2.CV_64F)
         f = self.filter
@@ -201,7 +212,7 @@ class Tracker:
         for state in self.states:
             clone = _State(state.id, state.last, state.seen)
             clone.hits, clone.misses, clone.observed = state.hits, state.misses, state.observed
-            clone.zoom = state.zoom
+            clone.zoom, clone.look = state.zoom, state.look
             clone.filter.statePost = state.filter.statePost.copy()
             clone.filter.errorCovPost = state.filter.errorCovPost.copy()
             branch.states.append(clone)
@@ -295,7 +306,32 @@ class Tracker:
                     self.states[i].correct(detections[j], t)
                 used.add(j)
 
-    def _continue(self, t: float, weak: list[Detection]) -> None:
+    def _differs(self, i: int, d: Detection, look: Look | None) -> bool:
+        """Whether a detection that overlaps track i shows a different object."""
+        kept = self.states[i].look
+        if look is None or kept is None or (seen := look(d.box)) is None:
+            return False
+        similarity = float(kept @ seen)
+        return similarity < LOOK or (
+            similarity < LOOK_NEAR
+            and any(
+                k != i and s.hits >= 2 and s.last.label == d.label and iou(s.box(), d.box) >= NEAR
+                for k, s in enumerate(self.states)
+            )
+        )
+
+    def _remember(self, look: Look) -> None:
+        """Blend the look of each clearly seen object. People are never compared by look."""
+        for s in self.states:
+            if (
+                s.observed
+                and s.last.confidence >= self.start_confidence
+                and s.last.label.strip().casefold() not in EXCLUDED
+                and (seen := look(s.last.box)) is not None
+            ):
+                s.look = seen if s.look is None else KEEP * s.look + (1 - KEEP) * seen
+
+    def _continue(self, t: float, weak: list[Detection], look: Look | None) -> None:
         """Match weak detections to confirmed tracks that nothing stronger matched."""
         pairs = []
         for i, state in enumerate(self.states):
@@ -303,7 +339,11 @@ class Tracker:
                 continue
             box = state.box()
             for j, d in enumerate(weak):
-                if d.label == state.last.label and (score := iou(box, d.box)) >= self.weak_iou:
+                if (
+                    d.label == state.last.label
+                    and (score := iou(box, d.box)) >= self.weak_iou
+                    and not self._differs(i, d, look)
+                ):
                     pairs.append((-score, i, j))
         used = set()
         for _, i, j in sorted(pairs):
@@ -317,10 +357,12 @@ class Tracker:
         detections: list[Detection] | None,
         roi: Box | None = None,
         move: Move | None = None,
+        look: Look | None = None,
     ) -> list[Track]:
         """None advances predictions only. An empty list counts as a missed observation.
 
-        move is the camera motion since the last update, if known.
+        move is the camera motion since the last update, if known. look gives a unit vector
+        for what a box shows, so that a track does not jump to a different object.
         """
         dt = 0.0 if self.time is None else t - self.time
         if dt < 0:
@@ -340,7 +382,11 @@ class Tracker:
             for i, s in enumerate(self.states):
                 box = s.box()
                 for j, d in enumerate(detections):
-                    if d.label == s.last.label and (score := iou(box, d.box)) >= 0.25:
+                    if (
+                        d.label == s.last.label
+                        and (score := iou(box, d.box)) >= GATE
+                        and not self._differs(i, d, look)
+                    ):
                         if self.flow and s.misses:
                             # Favor uninterrupted matches during same-class overlap.
                             score *= 0.9**s.misses
@@ -354,7 +400,7 @@ class Tracker:
             if self.recover_overlap or self.recover_last_observation:
                 self._recover(t, detections, used)
             if weak:
-                self._continue(t, weak)
+                self._continue(t, weak, look)
             for s in self.states:
                 if not s.observed and covered(s.box(), roi):
                     s.misses += 1
@@ -378,4 +424,6 @@ class Tracker:
                 if j not in used and len(self.states) < 256:
                     self.uid += 1
                     self.states.append(_State(self.uid, d, t))
+            if look:
+                self._remember(look)
         return [s.snapshot(t) for s in self.states if not self.hide_stale or s.misses < 3]

@@ -21,7 +21,7 @@ from .gallery import Gallery
 from .retrieval import ViewCache
 from .scheduling import Load
 from .tracking import Box, Track, covered, iou
-from .views import Views, view
+from .views import Looks, Views, region
 
 MIN_CONFIDENCE = 0.55
 MIN_SIMILARITY = 0.90
@@ -53,15 +53,6 @@ TIE = 0.3
 TWIN = 0.02
 # Missed detections after which a track may lose its object to a new track.
 HELD_MISSES = 2
-
-
-def region(image: Image, box: Box) -> Image | None:
-    """The box resized to 32x32, unless it is too small."""
-    x, y, r, b = box
-    patch = image[max(y, 0) : max(b, 0), max(x, 0) : max(r, 0)]
-    if not patch.size or min(patch.shape[:2]) < 6:
-        return None
-    return cv2.resize(patch, (32, 32), interpolation=cv2.INTER_AREA)
 
 
 def color(small: Image | None) -> np.ndarray | None:
@@ -191,6 +182,7 @@ class ObjectMemory:
         roi: Box | None = None,
         detections: list[Detection] | None = None,
         load: Load | None = None,
+        looks: Looks | None = None,
     ) -> None:
         started = perf_counter()
         self.last_update_ms = None
@@ -225,7 +217,7 @@ class ObjectMemory:
                     self._record(tid, oid, "track_lost")
             if detected:
                 self.anchors.begin(load or Load())
-                self._associate(t, image, tracks, now, roi, detections or [])
+                self._associate(t, looks or Looks(image), tracks, now, roi, detections or [])
             if self.last_events:
                 self.store.bound(self.cfg, set(self.links.values()))
 
@@ -372,7 +364,7 @@ class ObjectMemory:
     def _associate(
         self,
         t: float,
-        image: Image,
+        looks: Looks,
         tracks: list[Track],
         now: float,
         roi: Box | None,
@@ -496,7 +488,7 @@ class ObjectMemory:
                     self.doubles[s.id] = self.links[other]
                 continue
             inherited = self.doubles.pop(s.id, None)
-            small = region(image, s.measurement)
+            small = looks.patch(s.measurement)
             histogram = color(small)
             vector = histogram
             if self.cfg.appearance == "hybrid" and histogram is not None:
@@ -508,7 +500,7 @@ class ObjectMemory:
                         (histogram * 0.35**0.5, np.frombuffer(embedding, dtype="<f4") * 0.65**0.5)
                     ).astype("<f4")
             oid = self.links.get(s.id)
-            look = view(small) if self.views and small is not None else None
+            look = looks.view(s.measurement) if self.views else None
             score = None
             history = None
             kind = "appeared"

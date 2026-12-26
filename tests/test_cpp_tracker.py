@@ -4,6 +4,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from perceptloop.core import Detection
@@ -33,7 +34,7 @@ def parity(monkeypatch):
     return tracker_parity
 
 
-def scenario(rng, parity, *, motion, crowded=False, fast=False):
+def scenario(rng, parity, *, motion, crowded=False, fast=False, look=False):
     """Moving, jittered boxes with misses, false alarms, skipped frames, regions and gaps."""
     n = 40 if crowded else 6
     objects = [
@@ -41,6 +42,7 @@ def scenario(rng, parity, *, motion, crowded=False, fast=False):
         + [rng.randint(15, 120), rng.randint(15, 120), rng.choice(LABELS)]
         for _ in range(n)
     ]
+    colors = [[rng.random() for _ in range(5)] for _ in objects]
     gaps = [1 / 30, 1 / 30, 1 / 30, 0.1, 0.1, rng.uniform(0, 0.3), 1.2]
     if fast:  # Several misses fit inside the short recovery window.
         gaps = [1 / 60, 1 / 60, 1 / 30]
@@ -48,8 +50,8 @@ def scenario(rng, parity, *, motion, crowded=False, fast=False):
     for _ in range(80):
         dt = rng.choice([0.0, *gaps])
         t += dt
-        found = []
-        for o in objects:
+        found, looks = [], {}
+        for o, color in zip(objects, colors, strict=True):
             o[0] += o[2] * dt
             o[1] += o[3] * dt
             if rng.random() < 0.25:
@@ -57,6 +59,9 @@ def scenario(rng, parity, *, motion, crowded=False, fast=False):
             x, y = (round(v + rng.gauss(0, 3)) for v in o[:2])
             box = (x, y, x + o[4] + rng.randint(-2, 2), y + o[5] + rng.randint(-2, 2))
             found.append(Detection(box, o[6], rng.random()))
+            if look and rng.random() < 0.9:
+                vector = np.array([v + rng.gauss(0, 0.2) for v in color], "<f4")
+                looks[box] = vector / np.linalg.norm(vector)
         rng.shuffle(found)
         shifts = {i: (rng.gauss(0, 6), rng.gauss(0, 6)) for i in range(1, 30) if rng.random() < 0.4}
         camera = (rng.gauss(0, 8), rng.gauss(0, 8)) if rng.random() < 0.7 else None
@@ -66,14 +71,18 @@ def scenario(rng, parity, *, motion, crowded=False, fast=False):
                 None if rng.random() < 0.3 else found,
                 (100, 50, 500, 300) if rng.random() < 0.15 else None,
                 Motion(camera, shifts, 0) if motion and rng.random() < 0.7 else None,
+                looks if look else None,
             )
         )
     return steps
 
 
-@pytest.mark.parametrize("name", ["default", "flow", "recover-overlap", "recover-last", "weak"])
+@pytest.mark.parametrize(
+    "name", ["default", "flow", "recover-overlap", "recover-last", "weak", "look"]
+)
 def test_matches_python_tracker(binary, parity, name):
     options = parity.VARIANTS[name]
+    changed = 0
     for seed in range(25):
         rng = random.Random(f"{name}-{seed}")
         steps = scenario(
@@ -82,12 +91,18 @@ def test_matches_python_tracker(binary, parity, name):
             motion=options.get("flow", False),
             crowded=seed % 5 == 0,
             fast=seed % 2 == 1,
+            look=name == "look",
         )
-        diff = parity.replay(binary, steps, parity.python_tracks(steps, options), options)
+        expected = parity.python_tracks(steps, options)
+        diff = parity.replay(binary, steps, expected, options)
         assert diff.tracks > 100
+        if name == "look":
+            plain = [parity.Step(s.t, s.detections, s.region) for s in steps]
+            changed += parity.python_tracks(plain, options)[-1] != expected[-1]
         assert not diff.mismatches, (seed, diff.mismatches[0])
         assert diff.max_float_error < 1e-6
         assert diff.rounding_ties <= 5
+    assert changed >= 5 or name != "look"  # The looks must have changed some matches.
 
 
 def test_track_limit(binary, parity):

@@ -7,10 +7,20 @@ import cv2
 import numpy as np
 
 from .core import Image
+from .tracking import Box
 
 COUNT = 16  # Views kept per object.
 BEST = 3  # Views averaged into a score.
 LAYOUT = 0.3  # Weight of the color layout against the histogram.
+
+
+def region(image: Image, box: Box) -> Image | None:
+    """The box resized to 32x32, unless it is too small."""
+    x, y, r, b = box
+    patch = image[max(y, 0) : max(b, 0), max(x, 0) : max(r, 0)]
+    if not patch.size or min(patch.shape[:2]) < 6:
+        return None
+    return cv2.resize(patch, (32, 32), interpolation=cv2.INTER_AREA)
 
 
 def view(patch: Image) -> np.ndarray:
@@ -24,6 +34,26 @@ def view(patch: Image) -> np.ndarray:
     vector = np.concatenate((hist * (1 - LAYOUT) ** 0.5, layout * LAYOUT**0.5))
     # A plain patch has no layout, so only its histogram counts.
     return (vector / np.linalg.norm(vector)).astype("<f4")
+
+
+class Looks:
+    """What the boxes in one frame show, computed once for the tracker and the memory."""
+
+    def __init__(self, image: Image) -> None:
+        self.image = image
+        self.patches: dict[Box, Image | None] = {}
+        self.views: dict[Box, np.ndarray | None] = {}
+
+    def patch(self, box: Box) -> Image | None:
+        if box not in self.patches:
+            self.patches[box] = region(self.image, box)
+        return self.patches[box]
+
+    def view(self, box: Box) -> np.ndarray | None:
+        if box not in self.views:
+            small = self.patch(box)
+            self.views[box] = None if small is None else view(small)
+        return self.views[box]
 
 
 class Views:

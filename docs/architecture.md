@@ -127,9 +127,20 @@ The scheduler runs before the detector. Full invokes on every dequeued frame. Fi
 
 Use the monotonic read completion clock for live input and frame index divided by nominal FPS for both file modes. This keeps replay independent of processing speed on constant-rate files. Variable-rate timestamps remain unsupported.
 
-An OpenCV Kalman filter estimates each center and velocity in pixels and seconds. The most recent width and height are held constant, apart from the zoom of a [moving camera](#camera-motion). Per-axis measurement standard deviation is 3 px and the acceleration noise parameter is 100 px/s². sigma_px is the model's positional standard deviation, uncalibrated. Greedy one-to-one matching sorts same-class pairs by descending IoU with a 0.25 gate. Ties follow input order. This baseline can switch identities during crossings. Track IDs are sequential within one stream.
+An OpenCV Kalman filter estimates each center and velocity in pixels and seconds. The most recent width and height are held constant, apart from the zoom of a [moving camera](#camera-motion). Per-axis measurement standard deviation is 3 px and the acceleration noise parameter is 100 px/s². sigma_px is the model's positional standard deviation, uncalibrated. Greedy one-to-one matching sorts same-class pairs by descending IoU with a 0.25 gate. Ties follow input order. Overlap alone can switch identities during crossings, so the tracker also compares [looks](#looks-in-the-tracker) when object memory is on. Track IDs are sequential within one stream.
 
-Two hits confirm a track. A tentative track expires on its first missed detector update. Confirmed tracks tolerate two misses. None advances predictions without incrementing misses, while an empty result counts against every track. A detector exception stops processing. Age expiry applies even during skips after the greater of one second or twice the refresh interval. At most 256 tracks are kept. Unmatched new observations beyond the cap receive no ID. No appearance model or persistent identity is used.
+Two hits confirm a track. A tentative track expires on its first missed detector update. Confirmed tracks tolerate two misses. None advances predictions without incrementing misses, while an empty result counts against every track. A detector exception stops processing. Age expiry applies even during skips after the greater of one second or twice the refresh interval. At most 256 tracks are kept. Unmatched new observations beyond the cap receive no ID. The tracker keeps no persistent identity.
+
+### Looks in the tracker
+
+When one object covers another of its class, the box of the front one can overlap the old track enough to take it over. Memory cannot repair that, because to it the track never ended. So before a match, the tracker compares what the detection shows with what the track showed so far. If they differ too much, the pair is dropped: the track counts a miss, and the detection may match another track or start a new one, which memory then compares with the objects it knows.
+
+- The look is the 240-number view that memory uses to [recognize returning objects](object_memory.md#contract). `perceptloop.views.Looks` computes it once per box and frame for both.
+- A track keeps one blended look: 0.8 times the old one plus 0.2 times the new one at each detection of at least `confidence`. Weaker detections are compared but not blended in.
+- The similarity must reach 0.6, or 0.8 if the detection also overlaps another confirmed track of the class by at least 0.1 IoU. Boxes under six pixels on a side are matched by overlap alone.
+- People are never compared. The labels excluded from memory are excluded here too.
+
+`Tracker.update` takes the function that gives the look of a box as the optional `look`. The pipeline passes it whenever memory matches objects by views, except with `fixed_camera`, `flow` or asynchronous inference. With `fixed_camera`, a new track takes the ID of the object last seen in its place, so the check brought [nothing](indoor.md#overlapping-objects). Without it, the tracker works by overlap as before. In the C++ tracker, the caller sets `Detection::look`, and `perceptloop-run` leaves it empty because it has no memory. The [indoor evaluation](indoor.md#overlapping-objects) has the measurements.
 
 ## Object memory
 

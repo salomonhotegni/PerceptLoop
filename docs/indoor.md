@@ -227,17 +227,42 @@ Mixed IDs:
 
 The settings were fitted on the 100 fixed-camera tuning videos, the 100 moving-camera videos of the previous section and the 12 KITTI tuning sequences. The 200 new videos, 73 minutes, were run once with the final settings. The fixed-camera videos had been used twice before and the nine KITTI sequences once.
 
+### Overlapping objects
+
+Up to release 0.8.1, the tracker matched boxes by overlap alone. When an object was laid on another of its class, or passed in front of it, the track could jump over, and the ID then covered both. The tracker now also [compares looks](architecture.md#looks-in-the-tracker) before each match.
+
+It was compared with release 0.8.1 on 400 videos that had never been used before: 200 with a moving camera, 73 minutes, and 200 with a fixed one, 78 minutes. Both ran without `--fixed-camera`, once, with the final settings.
+
+| | IDs per object, 0.8.1 | New | 95% interval of the change | Mixed IDs, 0.8.1 | New | Change of the share in points |
+|---|---|---|---|---|---|---|
+| Moving camera, RF-DETR Medium | 1.63 | 1.55 | −0.12 to −0.04 | 121 of 1227 | 88 of 1193 | −3.9 to −1.1 |
+| Moving camera, YOLOX-S | 1.35 | 1.32 | −0.07 to 0.00 | 77 of 705 | 72 of 692 | −2.4 to 1.1 |
+| Fixed camera, RF-DETR Medium | 1.27 | 1.25 | −0.04 to 0.00 | 37 of 890 | 35 of 878 | −1.3 to 0.9 |
+| Fixed camera, YOLOX-S | 1.12 | 1.13 | −0.01 to 0.03 | 11 of 594 | 12 of 598 | −0.4 to 0.7 |
+| **All four** | 1.37 | 1.33 | −0.05 to −0.02 | 246 of 3416 | 207 of 3361 | −1.7 to −0.4 |
+
+- **Fewer IDs are mixed**, 6.2% instead of 7.2%. IDs that are first mixed inside a single track fall from 121 to 68. Almost all of the gain comes from RF-DETR with a moving camera. For each of the other three cases alone, there is no clear change.
+- **Objects are not split into more IDs.** Overall there are slightly fewer.
+- **Slightly fewer labelled boxes are found**, 47.2% instead of 47.5%, because a new track counts only from its second detection.
+- **In traffic**, on the nine KITTI sequences used twice before, 11 instead of 17 IDs are mixed, too few to be sure. The vehicles found fall from 78.8% to 77.6%.
+- **With `--fixed-camera` it did not help**, so it is off there. In a trial on the 200 fixed-camera videos, 60 instead of 52 IDs were mixed, which may be chance, and YOLOX-S gave each object 0.00 to 0.04 more IDs.
+- **It costs 0.1 to 1.2 ms per frame** at the median on one core of an AMD EPYC 9334, on four example videos.
+
+Many of the remaining mix-ups come from the detector. It often draws one box around two stacked books, or around parts of two parked cars. The labels are also exact only about once per second, so some of the jumps counted between overlapping objects may not be real.
+
+The settings were chosen on the 200 tuning videos of the previous sections and the 12 KITTI tuning sequences, where the mixed IDs fell from 168 to 132.
+
 ### Limits
 
 - Only some objects are labelled, so mix-ups among the others do not show in the tables.
 - Objects that look alike can still be mixed up, above all when a similar one appears where the first was lost.
 - The settings of 0.7.1 were chosen on the 100 tuning videos and on the other 12 KITTI sequences. The videos with a moving camera and the nine KITTI sequences were run once with the final settings. The 100 fixed-camera videos had been used once before, for 0.7.0.
 
-The per-video results are in `runs/moving-20261226/` and `runs/camera-20261226/`, which are not in the repository.
+The per-video results are in `runs/moving-20261226/`, `runs/camera-20261226/` and `runs/overlap-20261226/`, which are not in the repository.
 
 ## Method
 
-The data is the validation split of the [Perception Test](https://github.com/google-deepmind/perception_test) (Google DeepMind, CC BY 4.0). `scripts/indoor_eval.py` draws 100 videos at random from the 3,236 that have a fixed camera and at least three objects with a matching COCO class. No setting was tuned on them. The videos with a moving camera are drawn the same way from 592, and the 200 new ones from the other 492.
+The data is the validation split of the [Perception Test](https://github.com/google-deepmind/perception_test) (Google DeepMind, CC BY 4.0). `scripts/indoor_eval.py` draws 100 videos at random from the 3,236 that have a fixed camera and at least three objects with a matching COCO class. No setting was tuned on them. The videos with a moving camera are drawn the same way from 592, and the 200 new ones from the other 492. The 400 videos for overlapping objects come from those left after that, 292 with a moving and 3,036 with a fixed camera.
 
 Labels come about once per second. A track counts when it is confirmed, was seen by the latest detector call, has a matching class and overlaps the label with an IoU of at least 0.5. A glass may be a cup or a wine glass. People are left out. Intervals come from 500 resamplings of the videos.
 
