@@ -6,7 +6,7 @@
 
 PerceptLoop detects, tracks and remembers objects in live or recorded video, in real time. It can describe events as they happen and answer questions about what it saw. It is a research prototype for studying when to run a detector, how to keep tracks between detections, and what to retain in memory.
 
-**Real time, measured.** On a three-minute 1280 × 720 video played at 30 frames per second, with the default YOLOX-S detector, memory and narration on, PerceptLoop processed 5,394 of 5,400 frames on an NVIDIA A100, half of them within 12 ms of being read. On 4 CPU cores it processed 93% of the frames, half within 35 ms. When it cannot keep up, it drops old frames, counts them and stays live. [Conditions and more results](docs/benchmarking.md#real-time-with-the-default-detector)
+**Real time, measured.** On a three-minute 1280 × 720 video played at 30 frames per second, with the default YOLOX-S detector, memory and narration on, PerceptLoop 0.8.0 processed all 5,400 frames on an NVIDIA A100, half of them within 14 ms of being read. On 4 CPU cores it processed 89% of the frames, half within 43 ms. When it cannot keep up, it drops old frames, counts them and stays live. [Conditions and more results](docs/benchmarking.md#real-time-with-release-080)
 
 - **Detect and track.** Run YOLOX, RF-DETR or TorchVision SSDLite on CPU or CUDA, on every frame or only when needed, with fixed, motion-based or resource-aware scheduling. Capture drops are counted separately from deliberate skips.
 - **Remember.** Opt in to SQLite to recall objects and query a scene. Inferred object returns and relationships are hypotheses.

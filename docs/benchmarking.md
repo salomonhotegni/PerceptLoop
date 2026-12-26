@@ -75,6 +75,19 @@ One run per row on 25 December 2026 with release 0.4.0. Each run processed 1,800
 
 **On the A100, YOLOX-L and RF-DETR Medium keep up even when they run on every frame.** On the CPU, only YOLOX-S comes close. The memory policy called these two less often than YOLOX-S on this video, so their memory rows alone are an easier test. The RF-DETR rows for every frame and for the CPU used the evaluation version of the backend, which gives the same detections. The GPU runs went one at a time. The four YOLOX runs on the CPU went together on separate cores, and so did RF-DETR Medium and Large. GPU memory in use stayed below 1 GB for every model, but no smaller GPU was tested.
 
+## Real time with release 0.8.0
+
+One run per row on 26 December 2026 with the same demo video paced at 30 FPS, a database, narration and `--keep-confidence 0.1`. Since this release, PerceptLoop [estimates the camera motion](architecture.md#camera-motion) on every frame.
+
+| Device | Detector and policy | Processed | Dropped | Detector calls | Frame age p50 | p95 | p99 |
+|---|---|---|---|---|---|---|---|
+| A100, 4 CPU cores | YOLOX-S, memory | 5,400 | 0 | 1,878 | 13.6 ms | 38 ms | 44 ms |
+| A100, 10 CPU cores | RF-DETR Medium, memory | 5,400 | 0 | 1,072 | 13.6 ms | 45 ms | 52 ms |
+| A100, 4 CPU cores | RF-DETR Medium, every frame | 1,800 | 0 | 1,800 | 24.5 ms | 30 ms | 36 ms |
+| 4 CPU cores | YOLOX-S, memory | 4,822 | 578 (10.7%) | 1,656 | 43.1 ms | 119 ms | 157 ms |
+
+**The A100 still keeps up. On the CPU, more frames are dropped than in the first table**, which had 6.9% for the same setup. The runs were made on different days, and the CPU run shared the machine with other jobs. A [direct comparison](indoor.md#places-corrected-for-camera-motion) with 0.7.1 on 4 cores found a smaller difference, 5% against 4%. If the camera does not move, `--fixed-camera` turns the estimate off.
+
 ## Local observations on 13 December 2026
 
 One short run per row on the [local profile](hardware_profiles.md), SSDLite COCO_V1 FP32, 320 input, threshold 0.4, queue 2. Latencies are milliseconds.
