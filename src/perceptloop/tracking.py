@@ -7,6 +7,7 @@ from math import sqrt
 import cv2
 import numpy as np
 
+from .camera import Move
 from .core import EXCLUDED, Detection, Image
 from .flow import Motion, estimate, thumbnail
 
@@ -48,6 +49,7 @@ class _State:
         self.hits = 1
         self.misses = 0
         self.observed = True
+        self.zoom = 1.0  # Growth by camera motion since the last measurement.
         self.filter = cv2.KalmanFilter(4, 2, 0, cv2.CV_64F)
         f = self.filter
         f.measurementMatrix = np.eye(2, 4)
@@ -86,6 +88,17 @@ class _State:
         f.predict()
         self.observed = False
 
+    def move(self, move: Move) -> None:
+        """Follow the camera. The velocity stays relative to the scene."""
+        f = self.filter
+        turn = np.array([[move.a, -move.b], [move.b, move.a]])
+        state = f.statePost.copy()
+        state[:2, 0] = move.point(*state[:2, 0])
+        state[2:, 0] = turn @ state[2:, 0]
+        both = np.kron(np.eye(2), turn)
+        f.statePost, f.errorCovPost = state, both @ f.errorCovPost @ both.T
+        self.zoom *= move.zoom
+
     def correct(self, d: Detection, t: float, *, reset_motion: bool = False) -> None:
         if reset_motion:
             self._reset_motion(d)
@@ -93,13 +106,14 @@ class _State:
             self.filter.correct(self.center(d))
         self.last, self.seen = Detection(d.box, d.label, d.confidence), t
         self.misses = 0
+        self.zoom = 1.0
         self.hits += 1
         self.observed = True
 
     def box(self) -> Box:
         x, y = self.filter.statePost[:2, 0]
         left, top, r, b = self.last.box
-        w, h = r - left, b - top
+        w, h = round((r - left) * self.zoom), round((b - top) * self.zoom)
         left, up = round(x - w / 2), round(y - h / 2)
         return left, up, left + w, up + h
 
@@ -187,6 +201,7 @@ class Tracker:
         for state in self.states:
             clone = _State(state.id, state.last, state.seen)
             clone.hits, clone.misses, clone.observed = state.hits, state.misses, state.observed
+            clone.zoom = state.zoom
             clone.filter.statePost = state.filter.statePost.copy()
             clone.filter.errorCovPost = state.filter.errorCovPost.copy()
             branch.states.append(clone)
@@ -297,15 +312,24 @@ class Tracker:
                 used.add(j)
 
     def update(
-        self, t: float, detections: list[Detection] | None, roi: Box | None = None
+        self,
+        t: float,
+        detections: list[Detection] | None,
+        roi: Box | None = None,
+        move: Move | None = None,
     ) -> list[Track]:
-        """None advances predictions only. An empty list counts as a missed observation."""
+        """None advances predictions only. An empty list counts as a missed observation.
+
+        move is the camera motion since the last update, if known.
+        """
         dt = 0.0 if self.time is None else t - self.time
         if dt < 0:
             raise ValueError("Nonmonotonic tracking time")
         self.time = t
         self.states = [s for s in self.states if t - s.seen <= self.max_age]
         for s in self.states:
+            if move:
+                s.move(move)
             s.predict(dt, self.motion)
         self.motion = None
         if detections is not None:

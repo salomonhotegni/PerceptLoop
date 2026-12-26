@@ -5,6 +5,7 @@ from contextlib import closing
 import numpy as np
 import pytest
 
+from perceptloop.camera import Move
 from perceptloop.core import settings
 from perceptloop.episodes import Episodes
 from perceptloop.memory import ObjectMemory
@@ -61,8 +62,8 @@ def test_another_look_is_another_object(memory):
     assert memory.links == {2: 2}
 
 
-@pytest.mark.parametrize("t,joined", [(1.5, True), (5, False), (45, False)])
-def test_a_changed_look_is_accepted_only_after_a_short_absence(memory, t, joined):
+@pytest.mark.parametrize("t,joined", [(1.5, True), (25, True), (45, False)])
+def test_a_changed_look_is_accepted_in_the_same_place(memory, t, joined):
     memory.update(0, scene((LEFT, RED)), [cup(1)], True)
     memory.update(1, scene(), [], True)
     memory.update(t, scene((LEFT, RED), ((0, 0, 14, 40), WHITE)), [cup(2)], True)
@@ -81,12 +82,29 @@ def test_a_new_track_takes_over_from_one_that_lost_sight(memory, misses, joined)
     assert len(set(memory.links.values())) == 2
 
 
-def test_no_guess_between_objects_that_were_seen_together(memory):
+@pytest.mark.parametrize("box,oid", [(LEFT, 1), (RIGHT, 2), ((30, 0, 70, 40), 3)])
+def test_only_the_place_tells_twins_apart(memory, box, oid):
     both = scene((LEFT, RED), (RIGHT, RED))
     memory.update(0, both, [cup(1), cup(2, RIGHT)], True)
     memory.update(1, scene(), [], True)
-    memory.update(2, scene((LEFT, RED)), [cup(3)], True)
-    assert memory.links[3] == 3 and memory.last_events[0]["kind"] == "uncertain"
+    memory.update(2, scene((box, RED)), [cup(3, box)], True)
+    assert memory.links[3] == oid
+    assert memory.last_events[0]["kind"] == ("uncertain" if oid == 3 else "reappeared")
+
+
+def test_a_place_moves_with_the_camera(memory):
+    """The camera pans by 300 pixels while two twins are out of sight."""
+    twins, after = [(0, 0, 40, 40), (300, 0, 340, 40)], (300, 0, 340, 40)
+    for move, oid in ((None, 2), (Move(1, 0, 300, 0), 1)):
+        with closing(Episodes(None, create=True)) as store:
+            memory = ObjectMemory(store, settings("cpu"))
+            start = street(*((box, 0) for box in twins))
+            memory.update(0, start, [cup(i + 1, box) for i, box in enumerate(twins)], True)
+            memory.update(1, street(), [], True)
+            if move:
+                memory.carry(move)
+            memory.update(2, street((after, 0)), [cup(3, after)], True)
+            assert memory.links[3] == oid
 
 
 def street(*cups):
@@ -103,10 +121,9 @@ def street(*cups):
     [
         ((60, 0, 100, 40), True),  # 1.5 sizes away
         ((300, 0, 340, 40), False),  # 7.5 sizes away
-        ((0, 0, 18, 18), False),  # 5 times smaller
     ],
 )
-def test_a_changed_look_must_be_near_and_of_similar_size(memory, box, joined):
+def test_a_changed_look_must_be_near(memory, box, joined):
     memory.update(0, street((LEFT, 0)), [cup(1)], True)
     memory.update(1, street(), [], True)
     memory.update(1.5, street((box, 0.2)), [cup(2, box)], True)
@@ -117,10 +134,9 @@ def test_a_changed_look_must_be_near_and_of_similar_size(memory, box, joined):
     "t,box,strip,alone,crowded",
     [
         (1.5, (30, 0, 70, 40), 0.2, True, True),  # A changed look at the same place.
-        (1.5, (60, 0, 100, 40), 0.2, True, False),  # The same a little farther away.
+        (1.5, (150, 0, 190, 40), 0.2, True, False),  # The same farther away.
         (9, (60, 0, 100, 40), 0, True, True),  # The same look later.
-        (9, (60, 0, 78, 18), 0, True, False),  # The same look in another size.
-        (9, (60, 0, 100, 40), 0.025, True, False),  # A slightly changed look later.
+        (9, (500, 0, 540, 40), 0, True, False),  # The same look far away.
     ],
 )
 def test_a_match_must_be_clearer_among_many_objects(t, box, strip, alone, crowded):

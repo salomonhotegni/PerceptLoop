@@ -15,6 +15,7 @@ import cv2
 import numpy as np
 
 from .async_detector import AsyncDetector, Completion, infer
+from .camera import Camera
 from .core import Detection, Detector, Image, Settings
 from .episodes import Episodes
 from .memory import ObjectMemory
@@ -249,6 +250,9 @@ def _process(
         or narration is not None
         else None
     )
+    # The flow option has its own estimate, and the detector thread returns older frames.
+    moving = memory and memory.views and not (cfg.fixed_camera or cfg.flow or worker)
+    camera = Camera() if moving else None
     narrator = (
         Narrator(narration, live=stream.live, settle=cfg.narrate_after)
         if narration is not None
@@ -343,6 +347,9 @@ def _process(
                 if stream.live or not 0 < stream.fps <= 1000
                 else frame.index / stream.fps
             )
+            move = camera.update(frame.image) if camera else None
+            if move:
+                memory.carry(move)
             pressure = current_load()
             if worker and completion is None:
                 collect(False)
@@ -417,7 +424,7 @@ def _process(
                     decision.reason == "refresh" and decision.gap_ms + 1e-6 < decision.spacing_ms
                 )
                 inferred += 1
-            tracks = tracker.update(t, detections, decision.roi) if tracker else []
+            tracks = tracker.update(t, detections, decision.roi, move) if tracker else []
             if memory and not worker:
                 memory.update(
                     t,

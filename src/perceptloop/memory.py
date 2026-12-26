@@ -3,6 +3,7 @@
 import json
 from collections import Counter
 from contextlib import nullcontext
+from math import log
 from pathlib import Path
 from sqlite3 import Row
 from time import perf_counter, time
@@ -12,6 +13,7 @@ import numpy as np
 
 from .adaptive import Anchors
 from .calibration import Calibration
+from .camera import Move, Place
 from .core import EXCLUDED, Detection, Image, Settings
 from .enrollment import Enrollment, corroborated
 from .episodes import DECISIONS, RECOVERIES, Episodes
@@ -34,22 +36,21 @@ NEAR_CLEAR = 2.0
 # Overlap at which two tracks of one class count as one object.
 DUPLICATE_IOU = 0.5
 DUPLICATE_COVER = 0.8
-# Similarity to the stored views at which a new track is taken for a lost object. It rises by
-# CROWD_STEP with each further object of the class seen lately, because look-alikes get likelier.
-VIEW_SIMILARITY = 0.8
-CROWD_STEP = 0.01
-CROWD_SIMILARITY = 0.9
-# Lead over a candidate that must be another object.
-VIEW_MARGIN = 0.02
-# Similarity that is enough close to where an object was lost up to NEAR_SECONDS ago, and the
-# area ratio allowed for any other match.
-RECENT_SIMILARITY = 0.7
-RETURN_AREA = 4.0
-# With up to FEW objects of the class seen lately, "close" is wider and any size may match.
-FEW = 3
-FEW_SIMILARITY = 0.6
-FEW_DISTANCE = 2.5
-FEW_AREA = 4.0
+# A new track is taken for a lost object if the evidence reaches ENOUGH. It is the log-odds of a
+# match, fitted on the tuning videos: BASE, plus LEAD for each point by which the track looks
+# more like the object than different objects look like each other, minus AWAY times the log of
+# the distance in object sizes, minus CROWD times the log of the number of such objects seen
+# lately. ALIKE is the similarity that any match needs.
+BASE = 1.75
+LEAD = 4.75
+AWAY = 1.25
+CROWD = 0.7
+ENOUGH = 0.85
+ALIKE = 0.5
+# Difference in evidence below which two objects once seen together are a tie.
+TIE = 0.3
+# Difference in similarity below which two objects look the same.
+TWIN = 0.02
 # Missed detections after which a track may lose its object to a new track.
 HELD_MISSES = 2
 
@@ -115,6 +116,8 @@ class ObjectMemory:
         # Other appearance options and calibrated scores keep the stored descriptors instead.
         plain = cfg.appearance == "color" and not cfg.gallery_size and not cfg.match_calibration
         self.views = Views() if plain else None
+        # Object ID -> where its last box would be now, given how the camera moved since.
+        self.places: dict[int, Place] = {}
         self.missing: set[int] = set()
         self.negative: set[int] = set()
         expected = 4 * (64 + 672 if cfg.appearance == "hybrid" else 64)
@@ -265,13 +268,17 @@ class ObjectMemory:
                 best = near[0]
         return best and best[1:]
 
+    def carry(self, move: Move) -> None:
+        """Keep the places of lost objects in step with a camera that moved."""
+        self.places = {oid: move.box(place) for oid, place in self.places.items()}
+
     def _returning(
         self, t: float, track: Track, vector: np.ndarray, rows: dict[int, Row], held: dict[int, int]
     ) -> tuple[int | None, float | None]:
-        """The lost object of this class whose stored views look most like the track.
+        """The lost object of this class that the track most likely shows, and its similarity.
 
-        One lost a moment ago nearby comes first. Returns no object and a score if two different
-        objects are about equally similar.
+        Weighs looks against the distance from where the object would be now. Returns no object and
+        a similarity if two different objects are about equally likely.
         """
         reserved = set(self.links.values()) - held.keys()
         recent = {
@@ -281,48 +288,35 @@ class ObjectMemory:
             and row["session"] == self.store.session
             and 0 <= t - row["source_s"] <= self.cfg.reid_seconds
         }
-        few = len(recent) <= FEW
-        distance, size, enough = (
-            (FEW_DISTANCE, FEW_AREA, FEW_SIMILARITY)
-            if few
-            else (NEAR_DISTANCE, NEAR_AREA, RECENT_SIMILARITY)
-        )
-        limit = min(CROWD_SIMILARITY, VIEW_SIMILARITY + CROWD_STEP * (len(recent) - 1))
-        scores, likely = [], []
+        # How much the track looks like other objects: those in view are not the lost one.
+        others = [
+            self.views.score(oid, vector)
+            for oid in self.links.values()
+            if oid in recent and oid in self.views and oid not in held
+        ]
+        in_view = max(others, default=0.0)
+        likely = []
         for oid, row in recent.items():
             if oid in reserved or oid not in self.views:
                 continue
-            score = self.views.score(oid, vector)
-            scores.append((score, oid))
-            box = json.loads(row["box"])
-            ratio = scale(box, track.measurement)
-            near = (
-                t - row["source_s"] <= NEAR_SECONDS
-                and ratio <= size
-                and shift(box, track.measurement) <= distance
-            )
-            if score >= (enough if near else limit) and (near or few or ratio <= RETURN_AREA):
-                likely.append((near, score, oid))
+            similarity = self.views.score(oid, vector)
+            if similarity < ALIKE:
+                continue
+            lead = similarity - max(in_view, self.views.rival(oid), ALIKE)
+            away = shift(self.places.get(oid) or json.loads(row["box"]), track.measurement)
+            evidence = BASE + LEAD * lead - AWAY * log(0.1 + away) - CROWD * log(len(recent))
+            likely.append((evidence, similarity, oid))
         if not likely:
             return None, None
-        near, best, oid = max(likely)
+        best, similarity, oid = max(likely)
         # Two IDs that were never seen at the same time may well be one object.
-        if any(
-            best - score < VIEW_MARGIN and self.views.together(oid, other)
-            for score, other in scores
-        ):
-            return None, best
-        if not near:
-            # The track must look more like this object than different objects look like each
-            # other: it and those in view, this object and those once seen next to it.
-            others = [
-                self.views.score(other, vector)
-                for other in self.links.values()
-                if other in recent and other in self.views and other not in held
-            ]
-            if best < max(others, default=0.0) or best < self.views.rival(oid):
-                return None, None
-        return oid, best
+        twins = [(e, s) for e, s, other in likely if self.views.together(oid, other)]
+        if best >= ENOUGH:
+            tie = any(best - e < TIE for e, _ in twins)
+            return None if tie else oid, similarity
+        # Too weak, but the look alone would do if there were no second object like it.
+        unclear = similarity >= MIN_SIMILARITY and any(similarity - s < TWIN for _, s in twins)
+        return None, similarity if unclear else None
 
     def _double(self, track: Track, tracks: list[Track]) -> int | None:
         """The track of this class, linked or stronger, that covers the same object."""
@@ -392,6 +386,11 @@ class ObjectMemory:
         self.links = {tid: oid for tid, oid in self.links.items() if oid in rows}
         if self.views:
             self.views.keep(set(rows))
+        self.places = {
+            oid: place
+            for oid, place in self.places.items()
+            if oid in rows and t - rows[oid]["source_s"] <= self.cfg.reid_seconds
+        }
         self.missing.intersection_update(self.links)
         self.negative.intersection_update(self.links)
         features = {(d.label, d.box): d.embedding for d in detections if d.embedding}
@@ -704,6 +703,7 @@ class ObjectMemory:
                     "identity_reused" if kind in ("long_return", "reappeared") else "identity_new"
                 ] += 1
             self.links[s.id] = oid
+            self.places[oid] = s.measurement
             if feature is not None:
                 self.working[s.id] = (s.measurement, histogram)
                 if vector is not None and kind not in ("long_return", "reappeared"):

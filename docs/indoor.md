@@ -134,7 +134,7 @@ The settings were chosen on the 100 tuning videos, and the 100 videos in the tab
 
 In release 0.6.0, an object that was lost and came back often got a new ID, above all without `--fixed-camera`. On the tuning videos there were three main reasons. Memory compared only the last view, which is often a partly hidden one. It skipped objects whose last sighting was unsure, which is common with `--keep-confidence`. And an ID could still be held by a track that no longer saw the object. Since release 0.7.0, memory keeps up to 16 views per object while the program runs and lets a new track take over from one that lost sight.
 
-**Release 0.7.0 mixed up objects in busy scenes.** It compared only colors, so in traffic a new car often got the ID of another one. It was tested only on the fixed-camera videos below, which rarely show many similar objects. Release 0.7.1 also looks at the place, the size and the number of similar objects. The [rules](object_memory.md#contract) need no option.
+**Release 0.7.0 mixed up objects in busy scenes.** It compared only colors, so in traffic a new car often got the ID of another one. It was tested only on the fixed-camera videos below, which rarely show many similar objects. Release 0.7.1 also looked at the place, the size and the number of similar objects. The code after 0.7.1 weighs looks against a place that is [corrected for camera motion](#places-corrected-for-camera-motion). The [rules](object_memory.md#contract) need no option.
 
 All comparisons use `--keep-confidence 0.1` and identical detections for the three releases. A mixed ID covers two labelled objects.
 
@@ -195,17 +195,49 @@ Nine held-out [KITTI](kitti.md) sequences filmed from a driving car, 170 labelle
 
 Release 0.7.1 brings the mixed IDs back to about the level of 0.6.0. Nine sequences are too few to rule out a small difference: the 95% interval is −2.5 to 3.9 points with RF-DETR and −0.8 to 6.0 with YOLOX-S.
 
+### Places corrected for camera motion
+
+Release 0.7.1 compared places in image coordinates, so a moving camera made them useless. The code after 0.7.1 [estimates the camera motion](architecture.md#camera-motion) and moves the places of lost objects and the predictions of the tracker along with it. On the tuning videos, the share of labelled boxes more than one size away from their predicted place after two seconds fell from 15% to 6% indoors with a moving camera, and from 49% to 23% in traffic. With a fixed camera it stayed at 4%.
+
+A place that can be trusted turned out to say more than colors, above all in traffic. One score of looks, distance and the number of similar objects therefore replaces the separate limits of 0.7.1.
+
+IDs per object, or per vehicle in traffic:
+
+| | YOLOX-S, 0.7.1 | After 0.7.1 | 95% interval of the change | RF-DETR Medium, 0.7.1 | After 0.7.1 | 95% interval of the change |
+|---|---|---|---|---|---|---|
+| Moving camera, 200 new videos | 1.56 | 1.31 | −0.29 to −0.20 | 1.75 | 1.50 | −0.31 to −0.19 |
+| Fixed camera | 1.31 | 1.18 | −0.18 to −0.09 | 1.43 | 1.27 | −0.22 to −0.09 |
+| Fixed camera with `--fixed-camera` | 1.21 | 1.16 | −0.08 to −0.02 | 1.30 | 1.21 | −0.13 to −0.05 |
+| Traffic | 1.22 | 1.19 | −0.12 to 0.01 | 1.27 | 1.28 | −0.07 to 0.15 |
+
+Mixed IDs:
+
+| | YOLOX-S, 0.7.1 | After 0.7.1 | Change of the share in points | RF-DETR Medium, 0.7.1 | After 0.7.1 | Change of the share in points |
+|---|---|---|---|---|---|---|
+| Moving camera, 200 new videos | 65 of 949 | 66 of 783 | −0.1 to 3.1 | 88 of 1478 | 92 of 1244 | 0.2 to 2.7 |
+| Fixed camera | 8 of 349 | 11 of 312 | −0.1 to 2.8 | 10 of 505 | 12 of 446 | −0.1 to 1.7 |
+| Fixed camera with `--fixed-camera` | 9 of 320 | 10 of 306 | −0.6 to 1.8 | 11 of 460 | 14 of 424 | 0.1 to 1.9 |
+| Traffic | 14 of 163 | 10 of 164 | −9.5 to 2.2 | 11 of 205 | 7 of 210 | −6.2 to 1.0 |
+
+- **Objects keep their ID more often indoors**, with a moving and with a fixed camera. In traffic there is no clear change.
+- **Indoors, about as many IDs are mixed as before.** Because there are fewer IDs in total, their share rises slightly. With a moving camera it is well above 0.6.0, which mixed 35 of 1515 with YOLOX-S and 68 of 2233 with RF-DETR, but gave each object 2.4 and 2.6 IDs.
+- **In traffic, fewer IDs were mixed**, but nine sequences are too few to be sure.
+- **Many of the remaining mixed IDs arise inside a single track**: with a moving camera about half with RF-DETR and 29% with YOLOX-S. Matching in memory cannot prevent those.
+- **It costs time.** The estimate takes about 4 ms per frame on several CPU cores and 6 to 7 ms on one. On the demo video at 30 FPS with RF-DETR on the A100, the median delay rose from 8.6 to 13.9 ms and the 99th percentile from 48 to 52 ms, without dropped frames. `--fixed-camera` turns the estimate off.
+
+The settings were fitted on the 100 fixed-camera tuning videos, the 100 moving-camera videos of the previous section and the 12 KITTI tuning sequences. The 200 new videos, 73 minutes, were run once with the final settings. The fixed-camera videos had been used twice before and the nine KITTI sequences once.
+
 ### Limits
 
 - Only some objects are labelled, so mix-ups among the others do not show in the tables.
-- Objects that look alike can still be mixed up, above all when a similar one appears nearby within two seconds of losing the first.
-- The settings were chosen on the 100 tuning videos and on the other 12 KITTI sequences. The videos with a moving camera and the nine KITTI sequences were run once with the final settings. The 100 fixed-camera videos had been used once before, for 0.7.0.
+- Objects that look alike can still be mixed up, above all when a similar one appears where the first was lost.
+- The settings of 0.7.1 were chosen on the 100 tuning videos and on the other 12 KITTI sequences. The videos with a moving camera and the nine KITTI sequences were run once with the final settings. The 100 fixed-camera videos had been used once before, for 0.7.0.
 
-The per-video results are in `runs/moving-20261226/`, which is not in the repository.
+The per-video results are in `runs/moving-20261226/` and `runs/camera-20261226/`, which are not in the repository.
 
 ## Method
 
-The data is the validation split of the [Perception Test](https://github.com/google-deepmind/perception_test) (Google DeepMind, CC BY 4.0). `scripts/indoor_eval.py` draws 100 videos at random from the 3,236 that have a fixed camera and at least three objects with a matching COCO class. No setting was tuned on them. The videos with a moving camera are drawn the same way from 592.
+The data is the validation split of the [Perception Test](https://github.com/google-deepmind/perception_test) (Google DeepMind, CC BY 4.0). `scripts/indoor_eval.py` draws 100 videos at random from the 3,236 that have a fixed camera and at least three objects with a matching COCO class. No setting was tuned on them. The videos with a moving camera are drawn the same way from 592, and the 200 new ones from the other 492.
 
 Labels come about once per second. A track counts when it is confirmed, was seen by the latest detector call, has a matching class and overlaps the label with an IoU of at least 0.5. A glass may be a cup or a wine glass. People are left out. Intervals come from 500 resamplings of the videos.
 

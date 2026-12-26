@@ -67,16 +67,14 @@ def test_fixed_camera_keeps_the_identity_of_a_place(store):
     weak = replace(TRACK, last_confidence=0.4)
     tight = replace(weak, id=2, measurement=(3, 3, 23, 19))
     changed = GREEN.copy()
-    changed[:9] = BLUE[:9]  # Too different to be recognized by its looks.
-    for fixed, kinds in ((False, ["uncertain"]), (True, ["reappeared"])):
-        m = ObjectMemory(store, settings("cpu", fixed_camera=fixed))
-        m.update(0, GREEN, [TRACK], True)
-        first = m.links[1]
-        m.update(1, GREEN, [], True)
-        m.update(5, changed, [tight], True)
-        assert [e["kind"] for e in m.last_events] == kinds
-        assert (m.links[2] == first) == fixed
-        store.db.execute("DELETE FROM objects")
+    changed[:9] = BLUE[:9]
+    m = ObjectMemory(store, settings("cpu", fixed_camera=True))
+    m.update(0, GREEN, [TRACK], True)
+    first = m.links[1]
+    m.update(1, GREEN, [], True)
+    m.update(5, changed, [tight], True)
+    assert [e["kind"] for e in m.last_events] == ["reappeared"]
+    assert m.links[2] == first and m.events["same_place"] == 1
 
 
 @pytest.mark.parametrize(
@@ -170,7 +168,8 @@ def test_ambiguous_gallery(store):
     m.update(0, GREEN, [TRACK, replace(ASIDE, id=2)], True)
     old = set(m.links.values())
     m.update(1, GREEN, [], True)
-    m.update(2, GREEN, [replace(TRACK, id=3)], True)
+    between = (18, 3, 38, 23)
+    m.update(2, GREEN, [replace(TRACK, id=3, box=between, measurement=between)], True)
     assert m.links[3] not in old
     assert m.last_events[0]["kind"] == "uncertain"
 

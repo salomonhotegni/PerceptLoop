@@ -32,6 +32,18 @@ The Kalman prediction first applies camera translation. For supported objects it
 
 An unmatched confirmed track overlapping an observed same-class box at IoU ≥ 0.3 can survive four misses instead of two, subject to the time limit. Missed tracks receive a 0.9 per-miss multiplier in association ranking. The class gate and minimum IoU remain unchanged. Missing local support for a confirmed track requests a full-frame refresh under learned or resource scheduling. Spacing, pressure, the busy gate and refresh priority still apply. Traces expose `flow`, `load.flow_uncertain` and the `flow_uncertain` demand. See the [benchmark](motion.md) for limitations.
 
+## Camera motion
+
+`perceptloop.camera.Camera` estimates how the camera moved, for the tracker and for the [places of lost objects](object_memory.md#contract). It runs on every frame when memory matches objects by views, except with `fixed_camera`, `flow` or asynchronous inference. It uses no detections.
+
+Up to 240 corners of a grayscale image with a maximum side of 384 pixels are followed forward and backward by pyramidal Lucas–Kanade. Points with a round-trip error of 1 pixel or more are dropped. RANSAC fits a shift, rotation and zoom, which at least 12 points and 40% of them must support within 1.5 pixels. If that fails, the camera counts as still for that step.
+
+Each frame is compared with a reference frame, not with the previous one. The reference is replaced, and the motion reported, only when a corner of the image has moved by more than one thumbnail pixel. A still camera therefore gathers no drift, and a slow pan is not missed. Motion is applied step by step to the remembered places and never summed up over the run, because the zoom of a long drive would grow without bound.
+
+The tracker applies the motion before each prediction: to the center, the velocity, their covariance and the size since the last measurement. `Tracker.update` takes it as the optional `move`. Without it the tracker works as before. The C++ tracker has no such input.
+
+The model does not cover depth. When the camera itself changes its place, near objects move differently from the background. A large object that fills most of the view can be taken for the scene.
+
 ## Optional asynchronous detector
 
 The synchronous path remains the default. Live and paced streams accept `--async-inference`. Unpaced evaluation retains deterministic source order and requires synchronous execution. The caller owns tracking, scheduling, persistence and OpenCV rendering. One executor thread runs the existing detector with at most one outstanding input. The original image stays available for memory updates. Display drawing uses a copy on submission frames.
@@ -107,7 +119,7 @@ The scheduler runs before the detector. Full invokes on every dequeued frame. Fi
 
 Use the monotonic read completion clock for live input and frame index divided by nominal FPS for both file modes. This keeps replay independent of processing speed on constant-rate files. Variable-rate timestamps remain unsupported.
 
-An OpenCV Kalman filter estimates each center and velocity in pixels and seconds. The most recent width and height are held constant. Per-axis measurement standard deviation is 3 px and the acceleration noise parameter is 100 px/s². sigma_px is the model's positional standard deviation, uncalibrated. Greedy one-to-one matching sorts same-class pairs by descending IoU with a 0.25 gate. Ties follow input order. This baseline can switch identities during crossings. Track IDs are sequential within one stream.
+An OpenCV Kalman filter estimates each center and velocity in pixels and seconds. The most recent width and height are held constant, apart from the zoom of a [moving camera](#camera-motion). Per-axis measurement standard deviation is 3 px and the acceleration noise parameter is 100 px/s². sigma_px is the model's positional standard deviation, uncalibrated. Greedy one-to-one matching sorts same-class pairs by descending IoU with a 0.25 gate. Ties follow input order. This baseline can switch identities during crossings. Track IDs are sequential within one stream.
 
 Two hits confirm a track. A tentative track expires on its first missed detector update. Confirmed tracks tolerate two misses. None advances predictions without incrementing misses, while an empty result counts against every track. A detector exception stops processing. Age expiry applies even during skips after the greater of one second or twice the refresh interval. At most 256 tracks are kept. Unmatched new observations beyond the cap receive no ID. No appearance model or persistent identity is used.
 
