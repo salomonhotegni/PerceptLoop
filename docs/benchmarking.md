@@ -136,6 +136,36 @@ Both versions in alternation on the same 4 CPU cores, 300 frames per run, three 
 
 With RF-DETR Medium on the A100 and 8 CPU cores, both versions dropped less than 2% of the same videos, and the 95th percentiles differ by at most 1 ms. These short runs have no warmup, and most of the drops probably come from the slow first detector call.
 
+## Real time on a laptop
+
+Release 0.8.2 on a Windows 11 laptop on 27 December 2026: Intel Core Ultra 7 165H (16 cores), 64 GB of memory, NVIDIA RTX 500 Ada Generation Laptop GPU with 4 GB, driver 597.34, plugged in. The options are those of the previous section. The runs came one after the other, and other programs used 8% to 13% of the CPU just before them.
+
+| Device | Detector | Dropped of 5,400 | Frame age p50 / p95 / p99 | Detector time p50 / p95 |
+|---|---|---|---|---|
+| CPU, first run | YOLOX-S | 147 (2.7%) | 33.3 / 88 / 116 ms | 40 / 47 ms |
+| CPU, second run | YOLOX-S | 127 (2.4%) | 30.7 / 88 / 114 ms | 38 / 44 ms |
+| RTX 500 Ada | YOLOX-S | 40 (0.7%) | 36.7 / 73 / 97 ms | 55 / 63 ms |
+| RTX 500 Ada | RF-DETR Medium | 289 (5.4%) | 9.5 / 100 / 136 ms | 37 / 120 ms |
+
+- **Both detectors fit in 4 GB.** `nvidia-smi` showed 211 MiB of GPU memory in use with YOLOX-S and 603 MiB with RF-DETR Medium.
+- **RF-DETR keeps up less well than on the A100**, where it dropped no frame. Its median frame age is low because most frames skip the detector.
+- **The laptop did not get slower as it warmed up.** On the CPU, the third minute had the most drops, but it is also the hardest minute on the server.
+- **This is one powerful laptop**, with one or two runs per row. Smaller laptops, laptops on battery and macOS have not been measured.
+- The laptop played the 10 MB copy of the demo video from the project website, not the 97 MB original of the previous sections. With that copy, 4 cores of the AMD EPYC 9334 dropped 143 frames (2.6%).
+
+**The laptop GPU lowers its clock between detector calls.** This is the likely reason why YOLOX-S takes longer per call on the GPU than on the CPU. A separate test of about a minute called each detector in blocks of four seconds, without pauses or once every 100 ms, and read the clock with `nvidia-smi`. Each cell has two blocks, median values:
+
+| Detector | Calls | GPU clock | Network | Whole detector call |
+|---|---|---|---|---|
+| YOLOX-S | without pauses | 2190, 2175 MHz | 6.8, 6.9 ms | 12.8, 12.8 ms |
+| YOLOX-S | every 100 ms | 615, 885 MHz | 16.4, 12.4 ms | 22.7, 18.7 ms |
+| RF-DETR Medium | without pauses | 2512, 2475 MHz | 24.3, 24.6 ms | 39.2, 40.5 ms |
+| RF-DETR Medium | every 100 ms | 1568, 1560 MHz | 29.8, 30.0 ms | 37.3, 37.5 ms |
+
+During the pauses, the driver gave an idle GPU as the reason for the lower clock. YOLOX-S gives the GPU less work, so its clock falls further. Extra small tasks during the pauses did not help: the clock fell to 375 MHz and YOLOX-S took 36 ms. Two points stay open. The clock was not recorded in the paced runs of the first table, where YOLOX-S took 55 ms. And the first YOLOX-S block with pauses, before `nvidia-smi` read the clock, took only 13.5 ms, perhaps because the clock was still high after loading. Whether the power setting of the NVIDIA driver helps has not been tested. On the A100, the clock stayed at 1410 MHz with and without pauses.
+
+To measure another computer, download [`laptop_test.py`](../scripts/laptop_test.py) and run it with Python. It installs the release in its own folder, plays the demo video for three minutes per detector and writes one JSON file. It never opens the webcam and sends nothing. Add `--gpu` for an NVIDIA GPU. The results above are in `runs/laptop-20261227/`, which is not in the repository.
+
 ## Local observations on 13 December 2026
 
 One short run per row on the [local profile](hardware_profiles.md), SSDLite COCO_V1 FP32, 320 input, threshold 0.4, queue 2. Latencies are milliseconds.

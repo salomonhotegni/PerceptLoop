@@ -6,12 +6,12 @@
 
 PerceptLoop detects, tracks and remembers objects in live or recorded video, in real time. It can describe events as they happen and answer questions about what it saw. It is a research prototype for studying when to run a detector, how to keep tracks between detections, and what to retain in memory.
 
-**Real time, measured.** On a three-minute 1280 × 720 video played at 30 frames per second, with the default YOLOX-S detector, memory and narration on, PerceptLoop 0.8.2 processed all 5,400 frames on an NVIDIA A100, half of them within 14 ms of being read. On 4 CPU cores it processed 96% of the frames, half within 25 ms. When it cannot keep up, it drops old frames, counts them and stays live. [Conditions and more results](docs/benchmarking.md#real-time-with-release-082)
+**Real time, measured.** On a three-minute 1280 × 720 video played at 30 frames per second, with the default YOLOX-S detector, memory and narration on, PerceptLoop 0.8.2 processed all 5,400 frames on an NVIDIA A100, half of them within 14 ms of being read. On 4 CPU cores it processed 96% of the frames, half within 25 ms. On the CPU of a [powerful Windows laptop](docs/benchmarking.md#real-time-on-a-laptop) it processed 97%, half within 34 ms. When it cannot keep up, it drops old frames, counts them and stays live. [Conditions and more results](docs/benchmarking.md#real-time-with-release-082)
 
 - **Detect and track.** Run YOLOX, RF-DETR or TorchVision SSDLite on CPU or CUDA, on every frame or only when needed, with fixed, motion-based or resource-aware scheduling. Capture drops are counted separately from deliberate skips.
 - **Remember.** Opt in to SQLite to recall objects and query a scene. Inferred object returns and relationships are hypotheses.
 - **Narrate and ask.** Get a plain-language line per event as the video plays, and ask free-form questions with a language model you choose.
-- **Measure.** Benchmark frame age, drops and detector time on your own video. Accuracy is evaluated on [driving](docs/kitti.md) and [indoor](docs/indoor.md) video.
+- **Measure.** Benchmark frame age, drops and detector time on your own video, or [test your computer](docs/benchmarking.md#real-time-on-a-laptop) with one script. Accuracy is evaluated on [driving](docs/kitti.md) and [indoor](docs/indoor.md) video.
 - **Run in C++ (experimental).** The [C++ runtime](docs/cpp_runtime.md) has the detector and tracker on ONNX Runtime and TensorRT. It is not in the Python package.
 
 ## Install
@@ -73,7 +73,7 @@ Replace `video.mp4` with a local video. Use `--source webcam` for a camera and `
 
 **Recommended for memory and narration:** add `--keep-confidence 0.1`, and [`--fixed-camera`](#keep-identities-with-a-fixed-camera) if the camera does not move. On [100 indoor videos from a fixed camera](docs/indoor.md), YOLOX-S with `--keep-confidence 0.1` found 40% of the labelled objects. SSDLite, the default until 0.2.0, found 16% without it and wrote more narration lines.
 
-**With an NVIDIA GPU, also add `--backend rfdetr-m`.** RF-DETR Medium found 60% of the labelled objects on the same videos. On an A100 it kept up with 30 FPS video, even when it ran on every frame. On a CPU, stay with YOLOX-S: RF-DETR dropped 43% of the frames on 8 cores.
+**With an NVIDIA GPU, also add `--backend rfdetr-m`.** RF-DETR Medium found 60% of the labelled objects on the same videos. On an A100 it kept up with 30 FPS video, even when it ran on every frame. On a [laptop GPU with 4 GB](docs/benchmarking.md#real-time-on-a-laptop) it processed 95% of the frames with the memory policy. On a CPU, stay with YOLOX-S: RF-DETR dropped 43% of the frames on 8 cores.
 
 ### Choose a detector
 

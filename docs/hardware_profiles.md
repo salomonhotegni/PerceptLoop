@@ -13,6 +13,8 @@ nvidia-smi reported NVIDIA RTX 500 Ada Generation Laptop GPU, compute capability
 
 The `a100` profile has not shown a benefit. In matched runs on an A100, neither FP16 nor its four-frame queue met the acceptance gates, so `local_4gb` is recommended there too ([details](development_roadmap.md#phase-2-follow-up)). Its FP16 setting affects only SSDLite. All profiles use batch one. CPU fallback forces FP32. Test --precision fp16 per device and compare accuracy before adoption. BF16 has not been evaluated. TensorRT is available only in the [C++ runtime](cpp_runtime.md). Monitor total device pressure separately with nvidia-smi.
 
+On the same laptop GPU, release 0.8.2 was measured with YOLOX-S and RF-DETR Medium. Both fit in 4 GB. See [real time on a laptop](benchmarking.md#real-time-on-a-laptop).
+
 ## Detector decision
 
 Since 0.3.0 the default detector is YOLOX-S in FP32, at 640 pixels on the longer side with every profile except `endurance`, which uses SSDLite. See the [YOLOX backend](architecture.md#yolox-backend). On an NVIDIA GPU, the opt-in [RF-DETR backend](architecture.md#rf-detr-backend) finds more objects. The table above and the notes below describe the original SSDLite choice.
